@@ -39,8 +39,10 @@ It runs as a web page or as a Windows desktop app (a small WebView2 window). Bot
   the app's time. Stars, the Sun, the Moon (real size, showing its phase) and the planets are at their real positions
   (astronomy-engine, topocentric), with constellation figures and names. The sky is a single-scattering atmosphere with
   ozone and an Earth-shadow test, so you get blue days, sunsets, and twilight that fades to night; fainter stars appear
-  as it darkens, and the Moon brightens the sky. Click a star or planet for what it is, how high it is, its distance,
-  and when it rises and sets. The time controls work here too.
+  as it darkens, the Milky Way shows under a dark sky, and the Moon brightens the sky. Click a star or planet for what
+  it is, how high it is, its distance, and when it rises and sets. **Tonight** lists when it gets dark there, the
+  planets worth looking for with their best time and direction, the Moon, and any active meteor shower, each with a
+  **Go** button that sets the time and turns you to face it. The time controls work here too.
 
 ## Controls
 

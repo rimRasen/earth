@@ -8,7 +8,9 @@
 - `places.json` — derived from Natural Earth populated places (https://www.naturalearthdata.com/), public domain.
   Rows: name, country, latitude, longitude, population.
 - `sky.json` — named stars from the HYG database v4.1 (CC BY-SA 4.0, as above), and constellation figures, names and
-  label positions from d3-celestial (https://github.com/ofrohn/d3-celestial), used under its BSD 3-clause licence:
+  label positions from d3-celestial (https://github.com/ofrohn/d3-celestial), used under its BSD 3-clause licence.
+- `milkyway.png` — the Milky Way brightness outlines from d3-celestial (`data/mw.json`), rasterised and blurred
+  (2048 × 1024, equirectangular in J2000 RA/Dec), under the same licence:
 
   > Copyright (c) 2015, Olaf Frohn. All rights reserved.
   >

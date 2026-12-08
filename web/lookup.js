@@ -16,6 +16,19 @@ const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 export const compassName = az => COMPASS[Math.round(((az % 360) + 360) % 360 / 45) % 8];
 const FULL_DIR = { N: 'north', NE: 'northeast', E: 'east', SE: 'southeast', S: 'south', SW: 'southwest', W: 'west', NW: 'northwest' };
 
+// major meteor showers: active window and peak (month, day), radiant (J2000 degrees), zenithal hourly rate
+const SHOWERS = [
+  { name: 'Quadrantids', from: [12, 28], to: [1, 12], peak: [1, 3], ra: 230, dec: 49, zhr: 110 },
+  { name: 'Lyrids', from: [4, 14], to: [4, 30], peak: [4, 22], ra: 271, dec: 34, zhr: 18 },
+  { name: 'Eta Aquariids', from: [4, 19], to: [5, 28], peak: [5, 6], ra: 338, dec: -1, zhr: 50 },
+  { name: 'Southern Delta Aquariids', from: [7, 12], to: [8, 23], peak: [7, 30], ra: 340, dec: -16, zhr: 25 },
+  { name: 'Perseids', from: [7, 17], to: [8, 24], peak: [8, 12], ra: 48, dec: 58, zhr: 100 },
+  { name: 'Orionids', from: [10, 2], to: [11, 7], peak: [10, 21], ra: 95, dec: 16, zhr: 20 },
+  { name: 'Leonids', from: [11, 6], to: [11, 30], peak: [11, 17], ra: 152, dec: 22, zhr: 15 },
+  { name: 'Geminids', from: [12, 4], to: [12, 20], peak: [12, 14], ra: 112, dec: 33, zhr: 150 },
+  { name: 'Ursids', from: [12, 17], to: [12, 26], peak: [12, 22], ra: 217, dec: 76, zhr: 10 },
+];
+
 const PLANETS = [
   { body: 'Mercury', color: [1.0, 0.92, 0.82] }, { body: 'Venus', color: [1.0, 0.98, 0.9] },
   { body: 'Mars', color: [1.0, 0.66, 0.45] }, { body: 'Jupiter', color: [1.0, 0.95, 0.85] },
@@ -206,7 +219,7 @@ export function createSky({ renderer, onDirty }) {
   const S = {
     active: false, ready: false, lat: 0, lon: 0, title: '',
     az: 180, alt: 25, fov: 70,
-    atmo: true, ground: true, lines: true, names: true,
+    atmo: true, ground: true, lines: true, names: true, milky: true,
     sunAlt: 0, moonAlt: 0, date: new Date(),
     bodies: [],                // { name, kind, local: Vector3 (EQJ unit), mag, ... } for picking and labels
     tilt: null,                // the opening tilt-up animation
@@ -254,6 +267,29 @@ export function createSky({ renderer, onDirty }) {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   });
   let lines = null;
+
+  // Milky Way: a soft glow from a brightness map in RA/Dec, visible only under a dark sky
+  const mwU = { map: { value: null }, k: { value: 0 }, groundOn: ptU.groundOn, atmoOn: ptU.atmoOn };
+  const milky = new THREE.Mesh(new THREE.SphereGeometry(R * 0.995, 96, 48), new THREE.ShaderMaterial({
+    uniforms: mwU,
+    vertexShader: /* glsl */`
+      varying vec3 vL, vW;
+      void main() { vL = position; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+    fragmentShader: /* glsl */`
+      uniform sampler2D map; uniform float k, groundOn, atmoOn; varying vec3 vL, vW;
+      void main() {
+        vec3 d = normalize(vL), w = normalize(vW);
+        if (groundOn > 0.5 && w.y < 0.0) discard;
+        vec2 uv = vec2(fract(atan(d.y, d.x) / 6.28318530718 + 1.0), asin(clamp(d.z, -1.0, 1.0)) / 3.14159265359 + 0.5);
+        float m = texture2D(map, uv).r;
+        float ext = mix(1.0, smoothstep(0.0, 0.4, w.y), atmoOn);           // fades into the murk near the horizon
+        gl_FragColor = vec4(vec3(0.8, 0.84, 1.0) * pow(m, 1.6) * k * ext, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  milky.renderOrder = -5; milky.visible = false;
+  celestial.add(milky);
 
   // Sun
   const sunTex = (() => {
@@ -310,6 +346,10 @@ export function createSky({ renderer, onDirty }) {
   let named = [];                // named stars for picking and labels
   async function load(moonTex) {
     moonU.map.value = moonTex;
+    new THREE.TextureLoader().loadAsync('./data/milkyway.png').then(t => {
+      t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+      mwU.map.value = t; applyLight();
+    }).catch(() => {});
     const [rows, sky] = await Promise.all([fetch('./data/stars.json').then(r => r.json()), fetch('./data/sky.json').then(r => r.json())]);
     const n = rows.length, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), mag = new Float32Array(n);
     rows.forEach(([ra, dec, m, bv], i) => {
@@ -416,15 +456,19 @@ export function createSky({ renderer, onDirty }) {
     ptU.lim.value = planetU.lim.value = lim;
     // exposure: the eye adapts as the sky darkens, so twilight keeps its colour while it fades to night
     const dep = Math.max(0, -sa);
-    const fill = 0.012 * Math.pow(10, -dep / 2.6) * THREE.MathUtils.smoothstep(dep, 0, 3);
+    // light scattered more than once: by twilight it's most of the sky's light; with a low Sun it keeps the sky blue
+    const fill = 0.012 * Math.pow(10, -dep / 2.6) * THREE.MathUtils.smoothstep(dep, 0, 3)
+      + 0.35 * skyLum(90, Math.max(sa, -1)) * (1 - THREE.MathUtils.smoothstep(sa, 2, 15)) * (1 - THREE.MathUtils.smoothstep(dep, 0, 3));
     domeU.fill.value = fill;
     domeU.pathCap.value = pathCapFor(sa);
-    const target = interp(sa, [[10, 0.36], [0, 0.32], [-3, 0.27], [-6, 0.21], [-9, 0.13], [-12, 0.06], [-15, 0.016], [-18, 0]]);
-    // reference: between the zenith and the bright sky low over the Sun, so neither burns out
-    const Lz = Math.sqrt((skyLum(90, sa) + fill * 0.8) * (skyLum(6, sa) + fill * 2.2));
+    const target = interp(sa, [[10, 0.31], [0, 0.31], [-3, 0.27], [-6, 0.21], [-9, 0.13], [-12, 0.06], [-15, 0.016], [-18, 0]]);
+    // by day the eye adapts to the sky overhead; in twilight, between overhead and the glow low over the Sun
+    const zen = skyLum(90, sa) + fill * 0.8, low = skyLum(6, sa) + fill * 2.2;
+    const wLow = 0.5 * THREE.MathUtils.smoothstep(-sa, -2, 3);
+    const Lz = Math.pow(zen, 1 - wLow) * Math.pow(low, wLow);
     // ...and the glow low over the Sun may not burn out to white as the sky darkens around it
     const Lh = skyLum(3, sa) + fill * 2.2;
-    const hTarget = interp(sa, [[0, 0.97], [-6, 0.8], [-9, 0.5], [-12, 0.22], [-15, 0.06], [-18, 0.01]]);
+    const hTarget = interp(sa, [[1, 0.99999], [-1, 0.99], [-6, 0.8], [-9, 0.5], [-12, 0.22], [-15, 0.06], [-18, 0.01]]);
     domeU.exposure.value = target > 0 ? Math.min(1e9, -Math.log(1 - target) / Math.max(Lz, 1e-12), -Math.log(1 - hTarget) / Math.max(Lh, 1e-12)) : 0;
     domeU.nightK.value = S.atmo ? 1 : 0;
     dome.visible = S.atmo;
@@ -432,6 +476,10 @@ export function createSky({ renderer, onDirty }) {
     domeU.groundOn.value = ptU.groundOn.value = S.ground ? 1 : 0;
     ptU.atmoOn.value = S.atmo ? 1 : 0;
     lines.visible = S.lines;
+    // the Milky Way needs a properly dark sky: gone in twilight and under a bright Moon
+    const limSky = lim - Math.max(0, Math.min(1.5, Math.log2(70 / S.fov) * 0.5));
+    mwU.k.value = 0.085 * THREE.MathUtils.smoothstep(limSky, 4.8, 6.4);
+    milky.visible = S.milky && !!mwU.map.value && mwU.k.value > 0.002;
     lineU.opacity.value = 0.32 * (S.atmo ? 0.08 + 0.92 * dark() : 1);
     sun.visible = !(S.ground && S.sunAlt < -1);
     moonU.k.value = S.atmo ? 0.75 + 0.25 * dark() : 1;
@@ -483,7 +531,7 @@ export function createSky({ renderer, onDirty }) {
   el.addEventListener('pointerdown', e => {
     if (!S.active) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    S.tilt = null;
+    S.tilt = null; S.turn = null;
     if (pointers.size === 1) drag = { x: e.clientX, y: e.clientY, az: S.az, alt: S.alt };
     else if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), fov: S.fov }; drag = null; }
   });
@@ -513,12 +561,24 @@ export function createSky({ renderer, onDirty }) {
   // ---------- each frame ----------
   const tmp = new THREE.Vector3(), fwd = new THREE.Vector3();
   function tick(t) {
+    if (S.turn) {                      // turning to face something
+      const a = S.turn, k = Math.min(1, (t - a.t0) / a.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      S.az = (a.az0 + a.daz * e + 360) % 360; S.alt = a.alt0 + (a.alt1 - a.alt0) * e;
+      if (k >= 1) S.turn = null;
+      aim(); return true;
+    }
     if (!S.tilt) return false;
     const k = Math.min(1, (t - S.tilt.t0) / S.tilt.dur);
     const e = 1 - Math.pow(1 - k, 3);
     S.alt = S.tilt.from + (S.tilt.to - S.tilt.from) * e;
     if (k >= 1) S.tilt = null;
     aim(); return true;
+  }
+  function lookTo(az, alt) {
+    S.tilt = null;
+    const daz = ((az - S.az + 540) % 360) - 180;
+    S.turn = { az0: S.az, daz, alt0: S.alt, alt1: THREE.MathUtils.clamp(alt, 5, 75), t0: performance.now(), dur: 1400 };
+    dirty();
   }
   function screenOf(world) {
     camera.getWorldDirection(fwd);
@@ -601,8 +661,81 @@ export function createSky({ renderer, onDirty }) {
   const raOf = v => (Math.atan2(v.y, v.x) * R2D + 360) % 360, decOf = v => Math.asin(v.z) * R2D;
   const fmtRa = deg => { const h = deg / 15, hh = Math.floor(h), mm = Math.round((h - hh) * 60); return `${hh}h ${String(mm % 60).padStart(2, '0')}m`; };
 
+  // ---------- tonight: when it gets dark, and what's worth looking at ----------
+  let tonightCache = { key: '', v: null };
+  function horizonOf(body, time) {
+    const e = A.Equator(body, time, observer, true, true);
+    return A.Horizon(time, observer, e.ra, e.dec, 'normal');
+  }
+  function tonight() {
+    const now = S.date;
+    const key = `${S.lat.toFixed(3)},${S.lon.toFixed(3)},${Math.floor(now / 1800000)}`;
+    if (tonightCache.key === key) return tonightCache.v;
+    const Sun = A.Body.Sun, day = 86400000;
+    const sunUp = horizonOf(Sun, A.MakeTime(now)).altitude > -0.833;
+    // the night ahead, or the one we're in: from the last (or next) sunset to the following sunrise
+    let set = A.SearchRiseSet(Sun, observer, -1, A.MakeTime(sunUp ? now : new Date(+now - day)), 1.2);
+    if (set && !sunUp && set.date > now) set = null;
+    const polar = !set ? (sunUp ? 'day' : 'night') : null;
+    const start = set ? set.date : now;
+    const rise = A.SearchRiseSet(Sun, observer, +1, A.MakeTime(start), 1.5);
+    const end = rise ? rise.date : new Date(+start + day);
+    const dark = A.SearchAltitude(Sun, observer, -1, A.MakeTime(start), 1, -18);
+    const dawn = dark ? A.SearchAltitude(Sun, observer, +1, dark, 1, -18) : null;
+    const out = { set: set?.date, rise: rise?.date, dark: dark?.date, dawn: dawn && dawn.date < end ? dawn.date : null, polar, planets: [], moon: null, showers: [] };
+    if (polar === 'day') { tonightCache = { key, v: out }; return out; }
+
+    // sample the night every 15 minutes
+    const step = 15 * 60000, n = Math.min(96, Math.ceil((end - start) / step));
+    const times = [], sunAlt = [];
+    for (let i = 0; i <= n; i++) { const t = A.MakeTime(new Date(+start + i * step)); times.push(t); sunAlt.push(horizonOf(Sun, t).altitude); }
+    const best = (alt, az, darkEnough, minAlt) => {
+      let b = null, from = null, to = null;
+      for (let i = 0; i <= n; i++) {
+        if (!darkEnough(sunAlt[i]) || alt[i] < minAlt) continue;
+        if (!from) from = times[i].date; to = times[i].date;
+        // best: high in the sky, but not so deep in twilight that the sky is still bright
+        const score = alt[i] - 1.5 * Math.max(0, sunAlt[i] + 12);
+        if (!b || score > b.score) b = { alt: alt[i], az: az[i], date: times[i].date, score };
+      }
+      return b && { ...b, from, to };
+    };
+    const track = body => { const alt = [], az = []; for (const t of times) { const h = horizonOf(body, t); alt.push(h.altitude); az.push(h.azimuth); } return { alt, az }; };
+    for (const p of PLANETS) {
+      const tr = track(A.Body[p.body]);
+      const inner = p.body === 'Mercury' || p.body === 'Venus';
+      const b = best(tr.alt, tr.az, sa => sa < (p.body === 'Venus' ? -3 : inner ? -4 : -6), p.body === 'Mercury' ? 6 : inner ? 4 : 8);
+      const mag = A.Illumination(A.Body[p.body], A.MakeTime(b ? b.date : now)).mag;
+      if (b && mag < 6.5) out.planets.push({ name: p.body, mag, ...b, faint: mag > 5.5 });
+    }
+    out.planets.sort((a, b) => a.mag - b.mag);
+    const mt = track(A.Body.Moon), mb = best(mt.alt, mt.az, sa => sa < -3, 3);
+    const mr = A.SearchRiseSet(A.Body.Moon, observer, +1, A.MakeTime(start), 1), ms = A.SearchRiseSet(A.Body.Moon, observer, -1, A.MakeTime(start), 1);
+    out.moon = { frac: A.Illumination(A.Body.Moon, A.MakeTime(mb ? mb.date : start)).phase_fraction, rise: mr?.date, set: ms?.date, best: mb };
+    // meteor showers active tonight (dates of the major showers, International Meteor Organization)
+    const y = now.getUTCFullYear(), doy = d => Math.floor((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / day);
+    const today = doy(now);
+    for (const sh of SHOWERS) {
+      const [a, b] = [sh.from, sh.to].map(([m, d]) => doy(new Date(Date.UTC(y, m - 1, d))));
+      const active = a <= b ? today >= a && today <= b : today >= a || today <= b;
+      if (!active) continue;
+      const v = eqj(sh.ra, sh.dec), alt = [], az = [];
+      for (const t of times) {
+        const r = A.Rotation_EQJ_HOR(t, observer), h = A.HorizonFromVector(A.RotateVector(r, new A.Vector(v.x, v.y, v.z, t)), 'normal');
+        alt.push(h.lat); az.push(h.lon);
+      }
+      const b2 = best(alt, az, sa => sa < -12, 10);
+      let pk = new Date(Date.UTC(y, sh.peak[0] - 1, sh.peak[1]));
+      if (pk - now < -200 * day) pk = new Date(Date.UTC(y + 1, sh.peak[0] - 1, sh.peak[1]));
+      if (pk - now > 200 * day) pk = new Date(Date.UTC(y - 1, sh.peak[0] - 1, sh.peak[1]));
+      out.showers.push({ ...sh, peakDate: pk, daysToPeak: Math.round((pk - now) / day), best: b2 });
+    }
+    tonightCache = { key, v: out };
+    return out;
+  }
+
   function setLayer(k, on) { S[k] = on; applyLight(); }
   window.addEventListener('resize', () => { if (S.active) { aim(); dirty(); } });
 
-  return { S, scene, camera, load, enter, exit, update, render, tick, pick, screenOf, setFov, nudge, setLayer, dirToAzAlt, fmtAzAlt };
+  return { S, scene, camera, load, enter, exit, update, render, tick, pick, screenOf, setFov, nudge, setLayer, dirToAzAlt, fmtAzAlt, tonight, lookTo };
 }

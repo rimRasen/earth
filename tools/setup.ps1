@@ -65,6 +65,8 @@ if ($RebuildData) {
   Get-File 'https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/constellations.lines.json' (Join-Path $d 'constellations.lines.json')
   Get-File 'https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/constellations.json' (Join-Path $d 'constellations.json')
   & python -I (Join-Path $PSScriptRoot 'make_sky_data.py') $d (Join-Path $root 'web\data'); if ($LASTEXITCODE) { throw 'make_sky_data failed' }
+  Get-File 'https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/mw.json' (Join-Path $d 'mw.json')
+  & python -I (Join-Path $PSScriptRoot 'make_milkyway.py') (Join-Path $d 'mw.json') (Join-Path $root 'web\data\milkyway.png'); if ($LASTEXITCODE) { throw 'make_milkyway failed' }
 }
 
 Write-Host '4/5  compiling Earth.exe'

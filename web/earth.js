@@ -25,9 +25,9 @@ const TIERS = params.get('tiers') ? (([f, s]) => ({ fast: f, sharp: s }))(params
   : host ? { fast: 8, sharp: 16 } : { fast: 4, sharp: 8 };
 
 // ---------- layers (remembered between visits) ----------
-const LAYERS = ['clouds', 'moon', 'quakes', 'aurora', 'launches', 'grid', 'tropics', 'tz', 'terminator', 'atmo', 'ground', 'lines', 'names'];
+const LAYERS = ['clouds', 'moon', 'quakes', 'aurora', 'launches', 'grid', 'tropics', 'tz', 'terminator', 'atmo', 'ground', 'lines', 'names', 'milky'];
 const L = { clouds: true, moon: true, quakes: true, aurora: true, launches: true, grid: false, tropics: false, tz: false, terminator: false,
-  atmo: true, ground: true, lines: true, names: true };
+  atmo: true, ground: true, lines: true, names: true, milky: true };
 try { Object.assign(L, JSON.parse(localStorage.getItem('earth.layers.v1')) || {}); } catch { }
 if (params.get('clouds') === '0') L.clouds = false;
 if (params.has('layers')) { const on = params.get('layers').split(','); for (const k of LAYERS) L[k] = on.includes(k); }
@@ -475,7 +475,7 @@ function applyLayers() {
   earthU.ovGrid.value = L.grid ? 1 : 0; earthU.ovTropics.value = L.tropics ? 1 : 0; earthU.ovTerm.value = L.terminator ? 1 : 0;
   earthU.ovTz.value = L.tz ? 1 : 0;
   if (L.tz) updateTzOverlay();
-  for (const k of ['atmo', 'ground', 'lines', 'names']) sky.S[k] = L[k];
+  for (const k of ['atmo', 'ground', 'lines', 'names', 'milky']) sky.S[k] = L[k];
   if (sky.S.active) sky.setLayer('atmo', L.atmo);
   refreshMarkers(); saveLayers(); setUi();
 }
@@ -515,9 +515,8 @@ function row(title, sub, onGo) {
   const b = document.createElement('b'); b.textContent = title;
   const s = document.createElement('span'); s.textContent = sub;
   t.append(b, s);
-  const go = document.createElement('button'); go.className = 'btn go'; go.textContent = 'Go';
-  go.onclick = onGo;
-  li.append(t, go);
+  li.append(t);
+  if (onGo) { const go = document.createElement('button'); go.className = 'btn go'; go.textContent = 'Go'; go.onclick = onGo; li.append(go); }
   return li;
 }
 function section(titleText, items, emptyText) {
@@ -530,6 +529,7 @@ function section(titleText, items, emptyText) {
 function renderEvents() {
   const box = $('events-body');
   if (!box || $('events').hidden) return;
+  if (sky.S.active) { renderTonight(box); return; }
   const now = Date.now();
   const ecl = EV.eclipses.map(e => row(
     `${e.kind[0].toUpperCase() + e.kind.slice(1)} ${e.type} eclipse${e.kind === 'penumbral' ? ' (subtle)' : ''}`,
@@ -552,6 +552,37 @@ function renderEvents() {
     section('Rocket launches', launches, EV.failed.has('launches') ? offline : 'Loading…'),
     section('Strongest earthquakes, past week', quakes, EV.failed.has('quakes') ? offline : 'Loading…'),
     section('Aurora', au, EV.failed.has('aurora') ? offline : 'Loading…'));
+}
+// the Tonight panel in the sky view: when it gets dark there, and what's worth looking at
+let tonightKey = '';
+function renderTonight(box) {
+  const S = sky.S, n = sky.tonight();
+  const key = S.lat + ',' + S.lon + ',' + (n.set?.getTime() ?? 0) + ',' + n.planets.length;
+  if (key === tonightKey && box.childElementCount) return;
+  tonightKey = key;
+  const tf = d => d ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZone: S.tz || 'UTC' }) : '—';
+  const where = (alt, az) => `${Math.round(alt)}° up, ${sky.fmtAzAlt({ az, alt }).split(', ')[1]}`;
+  const go = b => () => { setTime(b.date.getTime()); sky.lookTo(b.az, b.alt); };
+  const head = document.createElement('p'); head.className = 'empty';
+  head.textContent = n.polar === 'day' ? `${S.title}: the Sun doesn't set tonight (midnight sun).`
+    : n.polar === 'night' ? `${S.title}: polar night, the Sun doesn't rise.`
+    : `${S.title} · sunset ${tf(n.set)} · ${n.dark ? 'fully dark ' + tf(n.dark) + '–' + tf(n.dawn) : 'never fully dark'} · sunrise ${tf(n.rise)} (local time)`;
+  const planets = n.planets.map(p => row(`${p.name}${p.faint ? ' (binoculars)' : ''}`,
+    `best ${tf(p.date)}, ${where(p.alt, p.az)} · up ${tf(p.from)}–${tf(p.to)} · mag ${p.mag.toFixed(1)}`, go(p)));
+  const moon = [];
+  if (n.moon) {
+    const m = n.moon, pct = Math.round(m.frac * 100);
+    moon.push(row(`Moon, ${pct}% lit`, (m.best ? `best ${tf(m.best.date)}, ${where(m.best.alt, m.best.az)} · ` : 'not up while it’s dark · ') + `rises ${tf(m.rise)}, sets ${tf(m.set)}`,
+      m.best ? go(m.best) : null));
+  }
+  const showers = n.showers.map(sh => row(`${sh.name} meteors`,
+    (sh.daysToPeak === 0 ? 'peak tonight' : sh.daysToPeak > 0 ? `peak in ${sh.daysToPeak} days` : `peaked ${-sh.daysToPeak} days ago`) + ` · up to ${sh.zhr}/hour at peak`
+    + (sh.best ? ` · radiant best ${tf(sh.best.date)}, ${where(sh.best.alt, sh.best.az)}` : ' · radiant too low here'),
+    sh.best ? go(sh.best) : null));
+  box.replaceChildren(head,
+    section('Planets', planets, 'No bright planets up while it’s dark.'),
+    section('Moon', moon, '—'),
+    ...(showers.length ? [section('Meteor showers', showers, '')] : []));
 }
 function goEclipse(e) {
   setTime(e.peak.getTime());
@@ -774,8 +805,10 @@ function enterSky(lon, lat, opts = {}) {
   document.body.classList.add('sky');
   $('hint').textContent = 'Drag to look around · Scroll to zoom · Click a star or planet · Esc back to Earth';
   sky.S.tz = r.tz;
-  for (const k of ['atmo', 'ground', 'lines', 'names']) sky.S[k] = L[k];
+  for (const k of ['atmo', 'ground', 'lines', 'names', 'milky']) sky.S[k] = L[k];
   sky.enter({ lat, lon, title: r.title, date: simDate(), ...opts });
+  $('btn-events').textContent = 'Tonight'; $('btn-events').title = 'When it gets dark here, and the planets, Moon and meteor showers to look for';
+  tonightKey = ''; renderEvents();
   updateSun();
 }
 async function lookUp(lon, lat) {
@@ -805,6 +838,8 @@ async function backToEarth() {
   await fadeSwap(() => {
     sky.exit();
     document.body.classList.remove('sky');
+    $('btn-events').textContent = 'Events'; $('btn-events').title = 'Eclipses, launches, earthquakes and aurora';
+    tonightKey = ''; renderEvents();
     $('hint').textContent = 'Drag to rotate · Scroll to zoom · Click a place or marker for details · Double-click to fly there · / to search · F11 full screen';
     placeCamera(lon, lat, 1.12);
     controls.enabled = true;
