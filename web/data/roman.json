@@ -1,0 +1,726 @@
+{
+"targets": [
+{
+"name": "Orion Nebula",
+"field": "Orion Nebula",
+"ra": 83.85438,
+"dec": -5.4167,
+"size": 1.7671,
+"what": "star-forming nebula, about 1,350 light-years away"
+},
+{
+"name": "Gum 31 (Carina)",
+"field": "Carina Nebula Complex",
+"ra": 159.55477,
+"dec": -58.57625,
+"size": 1.3956,
+"what": "nebula around the star cluster NGC 3324, about 7,600 light-years away"
+},
+{
+"name": "Milky Way core",
+"field": "Milky Way Core",
+"ra": 266.99921,
+"dec": -28.94679,
+"size": 3.2918,
+"what": "the centre of our galaxy, about 26,000 light-years away"
+},
+{
+"name": "Fornax A",
+"field": "Fornax A",
+"ra": 50.6816,
+"dec": -37.24737,
+"size": 0.9239,
+"what": "radio galaxy NGC 1316, about 62 million light-years away"
+},
+{
+"name": "Abell 3128",
+"field": "Abell 3128",
+"ra": 52.64967,
+"dec": -52.59184,
+"size": 0.9367,
+"what": "galaxy cluster, about 800 million light-years away"
+},
+{
+"name": "Large Magellanic Cloud",
+"field": "LMC",
+"ra": 80.3748,
+"dec": -69.50466,
+"size": 1.1493,
+"what": "Large Magellanic Cloud, a neighbour galaxy about 160,000 light-years away"
+}
+],
+"images": [
+{
+"title": "Milky Way Core: Full Field",
+"file": "milky-way-core-full-field.jpg",
+"target": "Milky Way core",
+"wcs": {
+"ra0": 266.42,
+"dec0": -29.0,
+"M": [
+[
+0.0004215304250066681,
+-0.0007068365565942049
+],
+[
+0.0007068365565942049,
+0.0004215304250066681
+]
+],
+"t": [
+0.4737248203348853,
+-1.4705303781510977
+],
+"size": [
+3211,
+1805
+]
+},
+"widthDeg": 2.64261,
+"heightDeg": 1.48482,
+"caption": "This Milky Way mosaic from Roman contains a staggering 300 million stars.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-reveals-milky-way-heart-home-of-monster-black-hole/",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Orion Nebula: Full Field",
+"file": "orion-nebula-full-field.jpg",
+"target": "Orion Nebula",
+"wcs": {
+"ra0": 83.82,
+"dec0": -5.39,
+"M": [
+[
+-0.0003492712562211134,
+-0.00020078332914937153
+],
+[
+0.00020078332914937153,
+-0.0003492712562211134
+]
+],
+"t": [
+0.9230907851640304,
+-0.037093168608257565
+],
+"size": [
+3840,
+2155
+]
+},
+"widthDeg": 1.54702,
+"heightDeg": 0.86827,
+"caption": "This image of the Orion Nebula from Roman is made up of eight fields of view stitched together. It showcases a busy hub of star and planet formation.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-image-of-orion-nebula-showcases-widespread-star-birth",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Carina Nebula Complex: Full Field",
+"file": "carina-nebula-complex-full-field.jpg",
+"target": "Gum 31 (Carina)",
+"wcs": {
+"ra0": 159.3,
+"dec0": -58.6,
+"M": [
+[
+-5.330525745983662e-05,
+-0.00030028821654172103
+],
+[
+0.00030028821654172103,
+-5.330525745983662e-05
+]
+],
+"t": [
+0.5364746365833051,
+-0.5032214500197715
+],
+"size": [
+3840,
+2153
+]
+},
+"widthDeg": 1.17113,
+"heightDeg": 0.65657,
+"caption": "This billion-pixel image taken by Roman captures a star-studded section of the Carina Nebula Complex. Roman assembled this high-resolution mini mosaic in just 9 hours.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-sees-stellar-melting-pot-in-carina-nebula-complex",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Orion: Main Chasm",
+"file": "orion-main-chasm.jpg",
+"target": "Orion Nebula",
+"wcs": {
+"ra0": 83.82,
+"dec0": -5.39,
+"M": [
+[
+-0.0004237529322955036,
+-0.00024360013304168437
+],
+[
+0.00024360013304168437,
+-0.0004237529322955036
+]
+],
+"t": [
+0.6086874662948102,
+-0.08537855533918853
+],
+"size": [
+2366,
+1331
+]
+},
+"widthDeg": 1.15646,
+"heightDeg": 0.65051,
+"caption": "This view highlights the bowl of the Orion Nebula imaged by Roman. It was carved by stellar winds unleashed by stars in the core.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-image-of-orion-nebula-showcases-widespread-star-birth",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "LMC: Release Crop",
+"file": "lmc-release-crop.jpg",
+"target": "Large Magellanic Cloud",
+"wcs": {
+"ra0": 79.65,
+"dec0": -69.35,
+"M": [
+[
+-7.522519988876962e-05,
+-0.0005938364620836302
+],
+[
+0.0005938364620836302,
+-7.522519988876962e-05
+]
+],
+"t": [
+0.6466608440128815,
+-0.6856211269535949
+],
+"size": [
+1920,
+1080
+]
+},
+"widthDeg": 1.14928,
+"heightDeg": 0.64647,
+"caption": "Roman imaged the Large Magellanic Cloud, a dwarf galaxy caught in orbit around our Milky Way galaxy, for calibration purposes. The team spent a little extra observation time to reveal its dense “bar” of stars in all its glory.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-captures-oddball-stars-blinking-in-large-magellanic-cloud/",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Fornax A: Full Field",
+"file": "fornax-a-full-field.jpg",
+"target": "Fornax A",
+"wcs": {
+"ra0": 50.674,
+"dec0": -37.208,
+"M": [
+[
+-0.00010248004069119226,
+0.00015795581977676024
+],
+[
+-0.00015795581977676024,
+-0.00010248004069119226
+]
+],
+"t": [
+0.053220654395363325,
+0.41201780971624574
+],
+"size": [
+3840,
+2153
+]
+},
+"widthDeg": 0.72302,
+"heightDeg": 0.40535,
+"caption": "This image from Roman showcases the textbook spiral galaxy NGC 1317 and the lenticular galaxy NGC 1316, better known as Fornax A.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/in-single-new-image-nasas-roman-captures-galaxy-in-flux",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Carina Nebula Complex: Release Crop",
+"file": "carina-nebula-complex-release-crop.jpg",
+"target": "Gum 31 (Carina)",
+"wcs": {
+"ra0": 159.3,
+"dec0": -58.6,
+"M": [
+[
+-6.453337386247875e-05,
+-0.0003635403460753354
+],
+[
+0.0003635403460753354,
+-6.453337386247875e-05
+]
+],
+"t": [
+0.3108257871362084,
+-0.38070010137882304
+],
+"size": [
+1920,
+1080
+]
+},
+"widthDeg": 0.70891,
+"heightDeg": 0.39876,
+"caption": "This billion-pixel image taken by Roman captures a star-studded section of the Carina Nebula Complex. Roman assembled this high-resolution mini mosaic in just 9 hours.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-sees-stellar-melting-pot-in-carina-nebula-complex",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Orion: Smaller Chasm",
+"file": "orion-smaller-chasm.jpg",
+"target": "Orion Nebula",
+"wcs": {
+"ra0": 83.82,
+"dec0": -5.39,
+"M": [
+[
+-0.00021190993497513988,
+-0.0001218193065311952
+],
+[
+0.0001218193065311952,
+-0.00021190993497513988
+]
+],
+"t": [
+0.316761053512139,
+0.6044261359682732
+],
+"size": [
+2164,
+1217
+]
+},
+"widthDeg": 0.52895,
+"heightDeg": 0.29753,
+"caption": "This image homes in on a smaller “bowl” in the image of the Orion Nebula from Roman. It’s filled with ionizing radiation from the bright stars within it.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-image-of-orion-nebula-showcases-widespread-star-birth",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Orion: Star-Forming Region",
+"file": "orion-star-forming-region.jpg",
+"target": "Orion Nebula",
+"wcs": {
+"ra0": 83.82,
+"dec0": -5.39,
+"M": [
+[
+-0.00010593772698897072,
+-6.089974233063433e-05
+],
+[
+6.089974233063433e-05,
+-0.00010593772698897072
+]
+],
+"t": [
+0.2828752119708524,
+0.33369035376991607
+],
+"size": [
+3810,
+2143
+]
+},
+"widthDeg": 0.46556,
+"heightDeg": 0.26188,
+"caption": "This zoomed-in view of the Orion Nebula, imaged by Roman, highlights many deeply embedded stars with Herbig-Haro jets emanating from the dust.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-image-of-orion-nebula-showcases-widespread-star-birth",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Abell 3128: Release Crop",
+"file": "abell-3128-release-crop.jpg",
+"target": "Abell 3128",
+"wcs": {
+"ra0": 52.47,
+"dec0": -52.6,
+"M": [
+[
+-6.0348694213826614e-05,
+0.00023059030825269068
+],
+[
+-0.00023059030825269068,
+-6.0348694213826614e-05
+]
+],
+"t": [
+0.03522449752516836,
+0.33725446480126126
+],
+"size": [
+1920,
+1080
+]
+},
+"widthDeg": 0.45764,
+"heightDeg": 0.25743,
+"caption": "This image from Roman centers on Abell 3128, a galaxy cluster with a few hundred members located about 800 million light-years away.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-reveals-cosmic-confetti-sprinkled-in-distant-galaxy-cluster/",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "LMC: N119 Nebula",
+"file": "lmc-n119-nebula.jpg",
+"target": "Large Magellanic Cloud",
+"wcs": {
+"ra0": 79.65,
+"dec0": -69.35,
+"M": [
+[
+-1.0782598254978266e-05,
+-8.511908255841455e-05
+],
+[
+8.511908255841455e-05,
+-1.0782598254978266e-05
+]
+],
+"t": [
+0.11541236946369082,
+-0.035082471251760894
+],
+"size": [
+3840,
+2160
+]
+},
+"widthDeg": 0.32947,
+"heightDeg": 0.18533,
+"caption": "This S-shaped feature is the emission nebula LHA 120-N 119, found in the lower-right of the main image of the Large Magellanic Cloud bar taken by Roman. It's a star-forming region that contains multiple bubble-like nebulae.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-captures-oddball-stars-blinking-in-large-magellanic-cloud/",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Abell 3128: Cluster Core",
+"file": "abell-3128-cluster-core.jpg",
+"target": "Abell 3128",
+"wcs": {
+"ra0": 52.47,
+"dec0": -52.6,
+"M": [
+[
+-1.361638561296657e-05,
+5.202774636111508e-05
+],
+[
+-5.202774636111508e-05,
+-1.361638561296657e-05
+]
+],
+"t": [
+-0.032120187252365415,
+0.10671361604707197
+],
+"size": [
+3840,
+2160
+]
+},
+"widthDeg": 0.20652,
+"heightDeg": 0.11616,
+"caption": "A cut-out of the Abell 3128 field centred on an active galaxy (AGN), whose central black hole is feeding. Roman's grism also spread the light of every object in this view into a full spectrum, giving clues to temperature, composition and distance.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-reveals-cosmic-confetti-sprinkled-in-distant-galaxy-cluster/",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "LMC: N120C Nebula",
+"file": "lmc-n120c-nebula.jpg",
+"target": "Large Magellanic Cloud",
+"wcs": {
+"ra0": 79.65,
+"dec0": -69.35,
+"M": [
+[
+4.8925123461327516e-05,
+-6.197669605950846e-06
+],
+[
+6.197669605950845e-06,
+4.8925123461327516e-05
+]
+],
+"t": [
+-0.047694914332485516,
+-0.3837929448645207
+],
+"size": [
+3840,
+2160
+]
+},
+"widthDeg": 0.18937,
+"heightDeg": 0.10652,
+"caption": "This image zooms in on the emission nebula LHA 120-N 120C, found in the lower-left quadrant of the main image of the Large Magellanic Cloud bar taken by Roman. This cropped image is rotated 90 degrees; in the full image it looks like a question mark.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-captures-oddball-stars-blinking-in-large-magellanic-cloud/",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Carina: Little Jewel Box",
+"file": "carina-little-jewel-box.jpg",
+"target": "Gum 31 (Carina)",
+"wcs": {
+"ra0": 159.3,
+"dec0": -58.6,
+"M": [
+[
+-1.0677243675231978e-05,
+-6.014885986119781e-05
+],
+[
+6.014885986119781e-05,
+-1.0677243675231978e-05
+]
+],
+"t": [
+-0.11685089179212715,
+0.290086296116156
+],
+"size": [
+3005,
+1691
+]
+},
+"widthDeg": 0.18357,
+"heightDeg": 0.10326,
+"caption": "This smattering of spiky-looking stars called the Little Jewel Box, or NGC 3293, is found in the lower-right portion of the full image of the Carina Nebula Complex by Roman. The most radiant members of the young open cluster are blue supergiant stars. The stars are adorned with Roman’s signature crowns of 12 spiny diffraction spikes — patterns that appear because of the way bright light sources interact with the struts that support the telescope’s secondary mirror.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-sees-stellar-melting-pot-in-carina-nebula-complex",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Carina: Embedded Stars",
+"file": "carina-embedded-stars.jpg",
+"target": "Gum 31 (Carina)",
+"wcs": {
+"ra0": 159.3,
+"dec0": -58.6,
+"M": [
+[
+-3.714955983687868e-05,
+-4.851774071763692e-05
+],
+[
+4.851774071763692e-05,
+-3.714955983687868e-05
+]
+],
+"t": [
+0.24388816742354574,
+0.2637335487587589
+],
+"size": [
+2628,
+1478
+]
+},
+"widthDeg": 0.16059,
+"heightDeg": 0.09033,
+"caption": "New stars are bursting to life and sculpting a cavity in the surrounding gas and dust in this close-up of the Carina Nebula Complex as imaged by Roman.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-sees-stellar-melting-pot-in-carina-nebula-complex",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Orion: Protostar HOPS 99",
+"file": "orion-protostar-hops-99.jpg",
+"target": "Orion Nebula",
+"wcs": {
+"ra0": 83.82,
+"dec0": -5.39,
+"M": [
+[
+-5.2950162023934565e-05,
+-3.04391203707691e-05
+],
+[
+3.04391203707691e-05,
+-5.2950162023934565e-05
+]
+],
+"t": [
+-0.11702508164111314,
+0.4685373836468876
+],
+"size": [
+2356,
+1325
+]
+},
+"widthDeg": 0.14389,
+"heightDeg": 0.08094,
+"caption": "The protostar known as HOPS 99 is hidden in the upper-right of the Orion Nebula image from Roman, emitting Herbig-Haro jets into its dusty surroundings. Many background galaxies are also visible as small red disks.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-image-of-orion-nebula-showcases-widespread-star-birth",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Carina: Gum 31 Cliffs",
+"file": "carina-gum-31-cliffs.jpg",
+"target": "Gum 31 (Carina)",
+"wcs": {
+"ra0": 159.3,
+"dec0": -58.6,
+"M": [
+[
+6.647080861104817e-07,
+-3.0546928093749776e-05
+],
+[
+3.0546928093749776e-05,
+6.647080861104817e-07
+]
+],
+"t": [
+-0.012075456159308495,
+-0.08277770854299382
+],
+"size": [
+3834,
+2157
+]
+},
+"widthDeg": 0.11714,
+"heightDeg": 0.06589,
+"caption": "This image zooms in on the lower portion of a nebula called Gum 31, the large bubble-like structure in the image of the Carina Nebula Complex by Roman. The small, dusty ridge is known as the Cosmic Cliffs, famously imaged by NASA’s James Webb Space Telescope in 2022. Webb’s image offers finer detail, while Roman’s big-picture view provides cosmic context.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-sees-stellar-melting-pot-in-carina-nebula-complex",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "LMC: Background Galaxies",
+"file": "lmc-background-galaxies.jpg",
+"target": "Large Magellanic Cloud",
+"wcs": {
+"ra0": 79.65,
+"dec0": -69.35,
+"M": [
+[
+-3.8530520428707786e-06,
+-3.0416440192192496e-05
+],
+[
+3.0416440192192496e-05,
+-3.8530520428707786e-06
+]
+],
+"t": [
+0.17639932532893682,
+-0.5386769174389378
+],
+"size": [
+3477,
+1956
+]
+},
+"widthDeg": 0.1066,
+"heightDeg": 0.05996,
+"caption": "Two background galaxies, catalogued as ESO 56-104 (left) and LEDA 3696977 (right) are visible through the bar of the Large Magellanic Cloud in the image by Roman. They’re found in the bottom-left quadrant of the full image.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-captures-oddball-stars-blinking-in-large-magellanic-cloud/",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "LMC: Star Cluster NGC 1916",
+"file": "lmc-star-cluster-ngc-1916.jpg",
+"target": "Large Magellanic Cloud",
+"wcs": {
+"ra0": 79.65,
+"dec0": -69.35,
+"M": [
+[
+-3.8530520428707786e-06,
+-3.0416440192192496e-05
+],
+[
+3.0416440192192496e-05,
+-3.8530520428707786e-06
+]
+],
+"t": [
+0.029420942389567384,
+-0.09376629644915302
+],
+"size": [
+2633,
+1481
+]
+},
+"widthDeg": 0.08073,
+"heightDeg": 0.04541,
+"caption": "This star cluster, catalogued as NGC 1916, lies just to the left of the S-shaped nebula in the main image of the Large Magellanic Cloud bar taken by Roman.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-captures-oddball-stars-blinking-in-large-magellanic-cloud/",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Carina: Planetary Nebula",
+"file": "carina-planetary-nebula.jpg",
+"target": "Gum 31 (Carina)",
+"wcs": {
+"ra0": 159.3,
+"dec0": -58.6,
+"M": [
+[
+-5.336957049330608e-06,
+-3.006505156289262e-05
+],
+[
+3.006505156289262e-05,
+-5.336957049330608e-06
+]
+],
+"t": [
+0.04654348179743706,
+-0.42919853727150425
+],
+"size": [
+2535,
+1426
+]
+},
+"widthDeg": 0.07741,
+"heightDeg": 0.04354,
+"caption": "In a zoomed-in view of the Carina Nebula Complex imaged by Roman, this distant planetary nebula was captured for the first time in detail.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-sees-stellar-melting-pot-in-carina-nebula-complex",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Abell 3128: Spiral Galaxy Pair",
+"file": "abell-3128-spiral-galaxy-pair.jpg",
+"target": "Abell 3128",
+"wcs": {
+"ra0": 52.47,
+"dec0": -52.6,
+"M": [
+[
+2.942147664298615e-05,
+6.950149677712527e-06
+],
+[
+-6.950149677712528e-06,
+2.9421476642986153e-05
+]
+],
+"t": [
+0.023716147311717825,
+-0.23204307195275986
+],
+"size": [
+2400,
+1350
+]
+},
+"widthDeg": 0.07255,
+"heightDeg": 0.04081,
+"caption": "These two beautifully matched spiral galaxies are flattened disks that are similarly inclined along our line of sight, and both have strikingly similar smooth, swirling arms. Given the rich diversity of galaxies seen through this Roman image, it is unique to find such a visually similar pair right next to one another.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-reveals-cosmic-confetti-sprinkled-in-distant-galaxy-cluster/",
+"credit": "NASA, STScI, Caltech/IPAC"
+}
+]
+}

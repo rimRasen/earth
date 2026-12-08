@@ -52,6 +52,14 @@ It runs as a web page or as a Windows desktop app (a small WebView2 window). Bot
   altitude, speed, orbit and where it is. **Tonight** lists visible passes of the ISS, Tiangong and Hubble over the
   next three days; **Go** sets the clock a few seconds before the pass and plays it in real time.
 
+- **Roman Space Telescope first images, in the sky.** The six first-image fields (Orion Nebula, Gum 31 in Carina,
+  the Milky Way core, the Large Magellanic Cloud, Fornax A and Abell 3128) and the close-ups cut from them sit at
+  their real position, size and orientation, so you can turn to Orion and zoom in on the Orion Nebula as Roman saw
+  it. The positions were worked out from the pictures themselves: `tools/platesolve.py` finds the stars in each
+  full-field release image and matches them against 2MASS (about 1 arcsecond), and each close-up is then located
+  inside its field from its own stars. **Tonight** lists the six targets with their best time; **Go** turns and
+  zooms to them. Click a picture for NASA's caption.
+
 ## Controls
 
 | | |
@@ -135,6 +143,9 @@ The code in this repository is MIT licensed (see `LICENSE`). Data and imagery ke
   Open Database License (ODbL) 1.0.
 - **Places:** `web/data/places.json` is derived from [Natural Earth](https://www.naturalearthdata.com/) populated places
   (public domain).
+- **Roman images:** NASA, STScI, Caltech/IPAC (first images, December 2026). Small copies are in `web/data/roman/`
+  with NASA's captions in `web/data/roman.json`; positions from `tools/make_roman_sky.py` using the 2MASS Point Source
+  Catalog (IRSA).
 - **Satellites:** element sets from [CelesTrak](https://celestrak.org/) (`GROUP=active`), fetched by the daily build;
   not stored in this repository.
 - **Libraries** (downloaded by `setup.ps1` or loaded from jsDelivr, not stored here): [three.js](https://threejs.org/)

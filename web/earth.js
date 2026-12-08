@@ -26,9 +26,9 @@ const TIERS = params.get('tiers') ? (([f, s]) => ({ fast: f, sharp: s }))(params
   : host ? { fast: 8, sharp: 16 } : { fast: 4, sharp: 8 };
 
 // ---------- layers (remembered between visits) ----------
-const LAYERS = ['clouds', 'moon', 'quakes', 'aurora', 'launches', 'grid', 'tropics', 'tz', 'terminator', 'atmo', 'ground', 'lines', 'names', 'milky', 'sats'];
+const LAYERS = ['clouds', 'moon', 'quakes', 'aurora', 'launches', 'grid', 'tropics', 'tz', 'terminator', 'atmo', 'ground', 'lines', 'names', 'milky', 'sats', 'roman'];
 const L = { clouds: true, moon: true, quakes: true, aurora: true, launches: true, grid: false, tropics: false, tz: false, terminator: false,
-  atmo: true, ground: true, lines: true, names: true, milky: true, sats: true };
+  atmo: true, ground: true, lines: true, names: true, milky: true, sats: true, roman: true };
 try { Object.assign(L, JSON.parse(localStorage.getItem('earth.layers.v1')) || {}); } catch { }
 if (params.get('clouds') === '0') L.clouds = false;
 if (params.has('layers')) { const on = params.get('layers').split(','); for (const k of LAYERS) L[k] = on.includes(k); }
@@ -477,7 +477,7 @@ function applyLayers() {
   earthU.ovGrid.value = L.grid ? 1 : 0; earthU.ovTropics.value = L.tropics ? 1 : 0; earthU.ovTerm.value = L.terminator ? 1 : 0;
   earthU.ovTz.value = L.tz ? 1 : 0;
   if (L.tz) updateTzOverlay();
-  for (const k of ['atmo', 'ground', 'lines', 'names', 'milky']) sky.S[k] = L[k];
+  for (const k of ['atmo', 'ground', 'lines', 'names', 'milky', 'roman']) sky.S[k] = L[k];
   if (sky.S.active) sky.setLayer('atmo', L.atmo);
   updateSats(simDate(), subsolarPoint(simDate()));
   refreshMarkers(); saveLayers(); setUi();
@@ -560,7 +560,7 @@ function renderEvents() {
 let tonightKey = '';
 function renderTonight(box) {
   const S = sky.S, n = sky.tonight();
-  const key = S.lat + ',' + S.lon + ',' + (n.set?.getTime() ?? 0) + ',' + n.planets.length + ',' + (SATS.S ? stationPasses().length + SATS.passes.key : '');
+  const key = S.lat + ',' + S.lon + ',' + (n.set?.getTime() ?? 0) + ',' + n.planets.length + ',' + (SATS.S ? stationPasses().length + SATS.passes.key : '') + ',' + (n.roman?.length || 0);
   if (key === tonightKey && box.childElementCount) return;
   tonightKey = key;
   const tf = d => d ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZone: S.tz || 'UTC' }) : '—';
@@ -587,7 +587,18 @@ function renderTonight(box) {
   const passes = stationPasses().slice(0, 6).map(p => row(`${p.sp.label} · ${day(p.visStart)} ${tf(p.visStart)}`,
     `${Math.max(1, Math.round((p.visEnd - p.visStart) / 60000))} min · up to ${Math.round(p.maxElev)}° · ${dirName(p.visStartAz)} → ${dirName(p.endAz)} · mag ${p.mag.toFixed(1)}`,
     () => { setTime(p.visStart.getTime() - 20000); T.playing = true; T.speed = 1; setUi(); sky.lookTo(p.visStartAz + ((p.maxAz - p.visStartAz + 540) % 360 - 180) * 0.4, Math.min(40, p.maxElev * 0.6)); }));
+  const rsize = d => d >= 1 ? `${d.toFixed(1)}°` : `${Math.round(d * 60)}′`;
+  const roman = (n.roman || []).map(t => {
+    const now = sky.romanNow(t);
+    const when = t.best ? `best ${tf(t.best.date)}, ${where(t.best.alt, t.best.az)}` : (now.alt > 0 ? `${Math.round(now.alt)}° up now, but not while it’s dark` : 'not up while it’s dark here');
+    return row(`${t.name}`, `${when} · ${t.what} · ${rsize(t.size)} across`, () => {
+      if (!L.roman) toggleLayer('roman', true);
+      if (t.best) setTime(t.best.date.getTime());
+      const p = sky.romanNow(t); sky.lookTo(p.az, p.alt, t.size * 2.2);
+    });
+  });
   box.replaceChildren(head,
+    ...(roman.length ? [section('Roman Space Telescope first images', roman, '')] : []),
     section('Space station passes (next 3 days)', passes, SATS.S ? 'No visible passes of the ISS, Tiangong or Hubble in the next 3 days.' : 'Satellite data not loaded.'),
     section('Planets', planets, 'No bright planets up while it’s dark.'),
     section('Moon', moon, '—'),
@@ -1000,7 +1011,7 @@ function enterSky(lon, lat, opts = {}) {
   document.body.classList.add('sky');
   $('hint').textContent = 'Drag to look around · Scroll to zoom · Click a star or planet · Esc back to Earth';
   sky.S.tz = r.tz;
-  for (const k of ['atmo', 'ground', 'lines', 'names', 'milky']) sky.S[k] = L[k];
+  for (const k of ['atmo', 'ground', 'lines', 'names', 'milky', 'roman']) sky.S[k] = L[k];
   setSkyObserver(lat, lon);
   sky.enter({ lat, lon, title: r.title, date: simDate(), ...opts });
   $('btn-events').textContent = 'Tonight'; $('btn-events').title = 'When it gets dark here, and the planets, Moon and meteor showers to look for';

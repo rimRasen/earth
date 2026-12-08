@@ -99,6 +99,7 @@
   #skylabels .skl.star { font-size: 11px; color: rgba(200,215,235,.75); margin: 6px 0 0 7px; }
   #skylabels .skl.pl { font-size: 12px; font-weight: 600; color: #ffe2a8; margin: 7px 0 0 9px; }
   #skylabels .skl.con { font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: rgba(130,165,230,.55); transform-origin: 0 0; translate: -50% -50%; }
+  #skylabels .skl.rom { font-size: 11px; font-weight: 600; color: #7fe3d2; margin: 0; translate: -50% 10px; letter-spacing: .04em; }
   #skylabels .skl.cmp { font-size: 15px; font-weight: 700; color: #ffcf6e; translate: -50% -130%; }
   #skylabels .skl.cmp.minor { font-size: 11.5px; font-weight: 600; color: rgba(255,207,110,.7); }
   #satlabels .satl { position: fixed; left: 0; top: 0; display: none; pointer-events: none; margin: -18px 0 0 8px; font-size: 11.5px; font-weight: 700; color: #ffc27a; text-shadow: 0 1px 3px #000, 0 0 6px #000; }
@@ -189,6 +190,7 @@
   <label><input type="checkbox" id="ly-lines"> Constellations <small>K</small></label>
   <label><input type="checkbox" id="ly-names"> Names <small>N</small></label>
   <label><input type="checkbox" id="ly-milky"> Milky Way</label>
+  <label><input type="checkbox" id="ly-roman"> Roman Space Telescope images</label>
   </div>
   <div class="earthonly">
   <h4>Sky and weather</h4>
@@ -212,7 +214,7 @@
   <div id="events-body"></div>
 </div>
 
-<div id="credits">Imagery: NASA Blue Marble, Black Marble and GIBS (NOAA-20, NOAA-21, Aqua) · Moon: USGS / LRO · Earthquakes: USGS · Aurora: NOAA SWPC · Launches: The Space Devs · Stars: <a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG database</a>, CC BY-SA 4.0 · Constellations: <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a> · Planets: astronomy-engine · Satellites: <a href="https://celestrak.org/" target="_blank" rel="noopener">CelesTrak</a>, satellite.js · Places: Natural Earth · Time zones: <a href="https://github.com/evansiroky/timezone-boundary-builder" target="_blank" rel="noopener">timezone-boundary-builder</a>, ODbL</div>
+<div id="credits">Imagery: NASA Blue Marble, Black Marble and GIBS (NOAA-20, NOAA-21, Aqua) · Moon: USGS / LRO · Earthquakes: USGS · Aurora: NOAA SWPC · Launches: The Space Devs · Stars: <a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG database</a>, CC BY-SA 4.0 · Constellations: <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a> · Planets: astronomy-engine · Satellites: <a href="https://celestrak.org/" target="_blank" rel="noopener">CelesTrak</a>, satellite.js · Roman images: NASA, STScI, Caltech/IPAC · Places: Natural Earth · Time zones: <a href="https://github.com/evansiroky/timezone-boundary-builder" target="_blank" rel="noopener">timezone-boundary-builder</a>, ODbL</div>
 <div id="hint">Drag to rotate · Scroll to zoom · Click a place or marker for details · Double-click to fly there · / to search · F11 full screen</div>
 <div id="pin"></div>
 <div id="info"><button class="x" title="Close (Esc)">×</button><h3></h3><div class="ll"></div><div class="big"></div><div class="date"></div><div class="rows"></div><a class="more" target="_blank" rel="noopener" hidden></a><button class="btn look" title="See the sky above this place (U)">Look up ↑</button></div>

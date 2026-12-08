@@ -219,7 +219,7 @@ export function createSky({ renderer, onDirty }) {
   const S = {
     active: false, ready: false, lat: 0, lon: 0, title: '',
     az: 180, alt: 25, fov: 70,
-    atmo: true, ground: true, lines: true, names: true, milky: true,
+    atmo: true, ground: true, lines: true, names: true, milky: true, roman: true,
     sunAlt: 0, moonAlt: 0, date: new Date(),
     bodies: [],                // { name, kind, local: Vector3 (EQJ unit), mag, ... } for picking and labels
     tilt: null,                // the opening tilt-up animation
@@ -290,6 +290,73 @@ export function createSky({ renderer, onDirty }) {
   }));
   milky.renderOrder = -5; milky.visible = false;
   celestial.add(milky);
+
+  // Roman Space Telescope first images, at their real place, size and orientation (positions solved from their stars
+  // against 2MASS, tools/make_roman_sky.py). Max blending: overlapping pictures of the same sky don't add up, and the
+  // black around them never darkens the sky.
+  const romanU = { k: { value: 1 }, groundOn: ptU.groundOn };
+  const roman = { items: [], targets: [], loaded: false, group: new THREE.Group() };
+  celestial.add(roman.group);
+  const fromPlane = (xi, eta, ra0, dec0) => {
+    const x = xi * D2R, y = eta * D2R, r0 = ra0 * D2R, d0 = dec0 * D2R, rho = Math.hypot(x, y), c = Math.atan(rho);
+    const dec = Math.asin(Math.cos(c) * Math.sin(d0) + (rho > 0 ? y * Math.sin(c) * Math.cos(d0) / rho : 0));
+    const ra = r0 + Math.atan2(x * Math.sin(c), rho * Math.cos(d0) * Math.cos(c) - y * Math.sin(d0) * Math.sin(c));
+    return [(ra * R2D + 360) % 360, dec * R2D];
+  };
+  const toPlane = (ra, dec, ra0, dec0) => {
+    const a = ra * D2R, d = dec * D2R, a0 = ra0 * D2R, d0 = dec0 * D2R;
+    const cc = Math.sin(d0) * Math.sin(d) + Math.cos(d0) * Math.cos(d) * Math.cos(a - a0);
+    return [Math.cos(d) * Math.sin(a - a0) / cc * R2D, (Math.cos(d0) * Math.sin(d) - Math.sin(d0) * Math.cos(d) * Math.cos(a - a0)) / cc * R2D];
+  };
+  const pixToSky = (w, x, y) => fromPlane(w.M[0][0] * x + w.M[0][1] * y + w.t[0], w.M[1][0] * x + w.M[1][1] * y + w.t[1], w.ra0, w.dec0);
+  function romanMesh(item, tex) {
+    const w = item.wcs, [W, H] = w.size, N = 12, pos = [], uv = [], idx = [];
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+      const [ra, dec] = pixToSky(w, W * i / N, H * j / N), v = eqj(ra, dec).multiplyScalar(R * 0.98);
+      pos.push(v.x, v.y, v.z); uv.push(i / N, 1 - j / N);
+    }
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i; idx.push(a, a + 1, a + N + 1, a + 1, a + N + 2, a + N + 1); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      uniforms: { map: { value: tex }, fade: { value: 1 }, ...romanU },
+      vertexShader: /* glsl */`
+        varying vec2 vUv; varying float vY;
+        void main() { vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vY = normalize(wp.xyz).y; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+      fragmentShader: /* glsl */`
+        uniform sampler2D map; uniform float k, groundOn, fade; varying vec2 vUv; varying float vY;
+        void main() {
+          if (groundOn > 0.5 && vY < 0.0) discard;
+          float e = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
+          vec3 c = texture2D(map, vUv).rgb * k * fade * smoothstep(0.0, 0.06, e);
+          gl_FragColor = vec4(c, 1.0);
+          #include <colorspace_fragment>
+        }`,
+      side: THREE.DoubleSide, transparent: true, depthWrite: false,
+      blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    }));
+    m.renderOrder = 0; m.frustumCulled = false;
+    m.renderOrder = -4 + 1 / (1 + item.widthDeg);           // small, detailed ones after big ones
+    return m;
+  }
+  async function loadRoman() {
+    if (roman.loaded) return;
+    roman.loaded = true;
+    const d = await fetch('./data/roman.json').then(r => r.ok ? r.json() : null).catch(() => null);
+    if (!d) return;
+    roman.targets = d.targets.map(t => ({ ...t, local: eqj(t.ra, t.dec), kind: 'roman-target' }));
+    for (const t of roman.targets) t.label = addLabel(t.name, 'rom', t.local, null, () => S.roman && S.names && S.fov > t.size * 5);   // not once you're zoomed onto it
+    const loader = new THREE.TextureLoader();
+    await Promise.all(d.images.map(async item => {
+      const tex = await loader.loadAsync('./data/roman/' + item.file).catch(() => null);
+      if (!tex) return;
+      tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+      const mesh = romanMesh(item, tex);
+      roman.items.push({ ...item, mesh });
+      roman.group.add(mesh);
+    }));
+    applyLight();
+  }
 
   // Sun
   const sunTex = (() => {
@@ -478,8 +545,11 @@ export function createSky({ renderer, onDirty }) {
     lines.visible = S.lines;
     // the Milky Way needs a properly dark sky: gone in twilight and under a bright Moon
     const limSky = lim - Math.max(0, Math.min(1.5, Math.log2(70 / S.fov) * 0.5));
-    mwU.k.value = 0.085 * THREE.MathUtils.smoothstep(limSky, 4.8, 6.4);
+    mwU.k.value = 0.065 * THREE.MathUtils.smoothstep(limSky, 4.8, 6.4);
     milky.visible = S.milky && !!mwU.map.value && mwU.k.value > 0.002;
+    roman.group.visible = S.roman;
+    romanU.k.value = S.atmo ? 0.25 + 0.75 * dark() : 1;
+    if (S.roman && S.active) loadRoman();
     lineU.opacity.value = 0.32 * (S.atmo ? 0.08 + 0.92 * dark() : 1);
     sun.visible = !(S.ground && S.sunAlt < -1);
     moonU.k.value = S.atmo ? 0.75 + 0.25 * dark() : 1;
@@ -488,7 +558,15 @@ export function createSky({ renderer, onDirty }) {
   if (!lines) lines = { visible: true };
 
   // ---------- camera ----------
+  // close-ups fade in as you zoom onto them: zoomed out, their field shows that patch of sky just as well
+  function fadeRoman() {
+    for (const it of roman.items) {
+      const f = it.widthDeg >= 0.5 ? 1 : THREE.MathUtils.smoothstep(it.widthDeg / S.fov, 0.12, 0.4);
+      it.mesh.material.uniforms.fade.value = f; it.mesh.visible = f > 0.001;
+    }
+  }
   function aim() {
+    fadeRoman();
     camera.fov = S.fov; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
     camera.rotation.set(S.alt * D2R, -S.az * D2R, 0);
     camera.updateMatrixWorld();
@@ -555,7 +633,7 @@ export function createSky({ renderer, onDirty }) {
     e.preventDefault();
     setFov(S.fov * Math.exp(e.deltaY * 0.0012));
   }, { passive: false });
-  function setFov(f) { S.fov = THREE.MathUtils.clamp(f, 1, 100); applyLight(); aim(); dirty(); }
+  function setFov(f) { S.fov = THREE.MathUtils.clamp(f, 0.05, 100); applyLight(); aim(); dirty(); }
   function nudge(dAz, dAlt) { S.tilt = null; S.az = (S.az + dAz + 360) % 360; S.alt = THREE.MathUtils.clamp(S.alt + dAlt, -30, 90); aim(); dirty(); }
 
   // ---------- each frame ----------
@@ -564,6 +642,7 @@ export function createSky({ renderer, onDirty }) {
     if (S.turn) {                      // turning to face something
       const a = S.turn, k = Math.min(1, (t - a.t0) / a.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
       S.az = (a.az0 + a.daz * e + 360) % 360; S.alt = a.alt0 + (a.alt1 - a.alt0) * e;
+      if (a.fov1) { S.fov = Math.exp(Math.log(a.fov0) + (Math.log(a.fov1) - Math.log(a.fov0)) * e); if (k >= 1) applyLight(); }
       if (k >= 1) S.turn = null;
       aim(); return true;
     }
@@ -574,10 +653,12 @@ export function createSky({ renderer, onDirty }) {
     if (k >= 1) S.tilt = null;
     aim(); return true;
   }
-  function lookTo(az, alt) {
+  function lookTo(az, alt, fov) {
     S.tilt = null;
     const daz = ((az - S.az + 540) % 360) - 180;
-    S.turn = { az0: S.az, daz, alt0: S.alt, alt1: THREE.MathUtils.clamp(alt, 5, 75), t0: performance.now(), dur: 1400 };
+    // when zooming in, aim straight at it; otherwise keep some horizon in view
+    S.turn = { az0: S.az, daz, alt0: S.alt, alt1: fov ? THREE.MathUtils.clamp(alt, -5, 89) : THREE.MathUtils.clamp(alt, 5, 75), t0: performance.now(), dur: fov ? 2200 : 1400,
+      fov0: S.fov, fov1: fov ? THREE.MathUtils.clamp(fov, 0.05, 100) : 0 };
     dirty();
   }
   function screenOf(world) {
@@ -618,6 +699,22 @@ export function createSky({ renderer, onDirty }) {
     for (const b of S.bodies) if (b.kind === 'sun' || b.kind === 'moon' || b.mag < ptU.lim.value + 0.5) consider(b, worldOf(b.local), b.kind === 'planet' || b.kind === 'moon' ? 6 : 0);
     for (const s of named) if (s.mag < ptU.lim.value + 0.3) consider(s, worldOf(s.local), Math.max(0, 3 - s.mag));
     if (best) return describeObj(best);
+    // inside one of the Roman pictures? (the most detailed one under the pointer)
+    if (S.roman && roman.items.length) {
+      const dir = new THREE.Vector3((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1, 0.5).unproject(camera).normalize();
+      if (!(S.ground && dir.y < 0)) {
+        const l = dir.clone().applyMatrix4(M.clone().invert());
+        const ra = (Math.atan2(l.y, l.x) * R2D + 360) % 360, dec = Math.asin(l.z) * R2D;
+        let hit = null;
+        for (const it of roman.items) {
+          const w = it.wcs, [xi, eta] = toPlane(ra, dec, w.ra0, w.dec0), a = xi - w.t[0], b = eta - w.t[1];
+          const det = w.M[0][0] * w.M[1][1] - w.M[0][1] * w.M[1][0];
+          const px = (w.M[1][1] * a - w.M[0][1] * b) / det, py = (-w.M[1][0] * a + w.M[0][0] * b) / det;
+          if (px >= 0 && py >= 0 && px <= w.size[0] && py <= w.size[1] && (!hit || it.widthDeg < hit.widthDeg)) hit = it;
+        }
+        if (hit) return describeRoman(hit, dir.multiplyScalar(R));
+      }
+    }
     // nothing bright here: say which constellation this patch of sky belongs to
     const ndc = new THREE.Vector3((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1, 0.5).unproject(camera).normalize();
     const local = ndc.clone().applyMatrix4(M.clone().invert());
@@ -658,6 +755,33 @@ export function createSky({ renderer, onDirty }) {
     const sub = o.kind === 'planet' ? 'Planet, in ' + con : o.kind === 'moon' ? 'In ' + con : 'In ' + con + ' · never look straight at it';
     return { title: o.name, sub, big: fmtAzAlt(aa), date: raDec, rows, world: w };
   }
+  function describeRoman(it, world) {
+    const aa = dirToAzAlt(world), w = it.widthDeg, h = it.heightDeg;
+    const size = d => d >= 1 ? `${d.toFixed(1)}°` : `${Math.round(d * 60)}′`;
+    const moonish = Math.max(w, h) / 0.52;
+    return { title: it.title, sub: 'Roman Space Telescope · first images, December 2026', big: fmtAzAlt(aa),
+      date: `${size(w)} × ${size(h)} of sky` + (moonish >= 0.25 ? ` · ${moonish >= 1 ? moonish.toFixed(1) + '× the Moon\u2019s width' : 'about ' + Math.round(moonish * 100) + '% of the Moon\u2019s width'}` : ''),
+      rows: [it.caption.length > 260 ? it.caption.slice(0, 257).replace(/\s+\S*$/, '') + '…' : it.caption, `Credit: ${it.credit}`],
+      link: it.url ? { href: it.url, text: 'Read on NASA ↗' } : null, world };
+  }
+  // the Roman targets for Tonight: best time while it's properly dark, like the meteor-shower radiants
+  function romanTonight(times, sunAlt) {
+    return roman.targets.map(t => {
+      let b = null, from = null, to = null;
+      times.forEach((tm, i) => {
+        if (sunAlt[i] > -12) return;
+        const r = A.Rotation_EQJ_HOR(tm, observer), h = A.HorizonFromVector(A.RotateVector(r, new A.Vector(t.local.x, t.local.y, t.local.z, tm)), 'normal');
+        if (h.lat < 10) return;
+        if (!from) from = tm.date; to = tm.date;
+        if (!b || h.lat > b.alt) b = { alt: h.lat, az: h.lon, date: tm.date };
+      });
+      return { ...t, best: b && { ...b, from, to } };
+    });
+  }
+  function romanNow(t) {
+    const w = t.local.clone().applyMatrix4(M).normalize();
+    return { az: (Math.atan2(w.x, -w.z) * R2D + 360) % 360, alt: Math.asin(w.y) * R2D };
+  }
   const raOf = v => (Math.atan2(v.y, v.x) * R2D + 360) % 360, decOf = v => Math.asin(v.z) * R2D;
   const fmtRa = deg => { const h = deg / 15, hh = Math.floor(h), mm = Math.round((h - hh) * 60); return `${hh}h ${String(mm % 60).padStart(2, '0')}m`; };
 
@@ -672,7 +796,9 @@ export function createSky({ renderer, onDirty }) {
     const key = `${S.lat.toFixed(3)},${S.lon.toFixed(3)},${Math.floor(now / 1800000)}`;
     if (tonightCache.key === key) return tonightCache.v;
     const Sun = A.Body.Sun, day = 86400000;
-    const sunUp = horizonOf(Sun, A.MakeTime(now)).altitude > -0.833;
+    // is the Sun up? whichever comes next, sunset or sunrise (an altitude test is thrown off by refraction near the horizon)
+    const nSet = A.SearchRiseSet(Sun, observer, -1, A.MakeTime(now), 1.2), nRise = A.SearchRiseSet(Sun, observer, +1, A.MakeTime(now), 1.2);
+    const sunUp = nSet && nRise ? nSet.date < nRise.date : horizonOf(Sun, A.MakeTime(now)).altitude > 0;
     // the night ahead, or the one we're in: from the last (or next) sunset to the following sunrise
     let set = A.SearchRiseSet(Sun, observer, -1, A.MakeTime(sunUp ? now : new Date(+now - day)), 1.2);
     if (set && !sunUp && set.date > now) set = null;
@@ -730,6 +856,7 @@ export function createSky({ renderer, onDirty }) {
       if (pk - now > 200 * day) pk = new Date(Date.UTC(y - 1, sh.peak[0] - 1, sh.peak[1]));
       out.showers.push({ ...sh, peakDate: pk, daysToPeak: Math.round((pk - now) / day), best: b2 });
     }
+    out.roman = roman.targets.length ? romanTonight(times, sunAlt) : [];
     tonightCache = { key, v: out };
     return out;
   }
@@ -737,5 +864,5 @@ export function createSky({ renderer, onDirty }) {
   function setLayer(k, on) { S[k] = on; applyLight(); }
   window.addEventListener('resize', () => { if (S.active) { aim(); dirty(); } });
 
-  return { S, scene, camera, uniforms: ptU, load, enter, exit, update, render, tick, pick, screenOf, setFov, nudge, setLayer, dirToAzAlt, fmtAzAlt, tonight, lookTo };
+  return { S, scene, camera, uniforms: ptU, roman, romanNow, loadRoman, load, enter, exit, update, render, tick, pick, screenOf, setFov, nudge, setLayer, dirToAzAlt, fmtAzAlt, tonight, lookTo };
 }
