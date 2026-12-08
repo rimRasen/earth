@@ -403,6 +403,38 @@
 "credit": "NASA, STScI, Caltech/IPAC"
 },
 {
+"title": "Milky Way Core: Galactic Center",
+"file": "milky-way-core-galactic-center.jpg",
+"target": "Milky Way core",
+"wcs": {
+"ra0": 266.42,
+"dec0": -29.0,
+"M": [
+[
+3.482911572020475e-05,
+-5.8402646083022796e-05
+],
+[
+5.8402646083022796e-05,
+3.482911572020475e-05
+]
+],
+"t": [
+-0.006674455114966227,
+-0.15686234978724745
+],
+"size": [
+3840,
+2161
+]
+},
+"widthDeg": 0.26112,
+"heightDeg": 0.14688,
+"caption": "Zoom into the tiny, bright orange speck in the full image of the core of our Milky Way galaxy by Roman and you'll find a celestial scene roiling with a sea of stars. Lurking unseen in the very center is a monster black hole.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-reveals-milky-way-heart-home-of-monster-black-hole/",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
 "title": "Abell 3128: Cluster Core",
 "file": "abell-3128-cluster-core.jpg",
 "target": "Abell 3128",

@@ -314,30 +314,35 @@ def _square_template(Wimg, ang):
 def search_rotated(wall_path, field_path, field_scale, smin=0.09, smax=0.45, tpx=96, angles=None):
     """Search position, scale and rotation of a close-up in its field by correlating structure.
     Returns (corr, s, ang, cx, cy): field pixels per wallpaper pixel, rotation, and the field position of the
-    wallpaper's centre."""
+    wallpaper's centre. Works one shrunken copy of the field at a time, to keep memory low."""
     Fimg = Image.open(field_path).convert('L'); Wimg = Image.open(wall_path).convert('L')
     Wsmall = Wimg.copy(); Wsmall.thumbnail((1024, 1024), Image.LANCZOS); kw = Wsmall.width / Wimg.width
-    levels = {}
-    def level(d):
-        if d not in levels:
-            levels[d] = _hp(np.asarray(Fimg.resize((round(Fimg.width / d), round(Fimg.height / d)), Image.BILINEAR), np.float32), 3)
-        return levels[d]
-    best = (-1, None, None, None, None)
+    del Wimg
     angles = angles if angles is not None else np.arange(0, 360, 5)
-    for ang in angles:
-        T, inner = _square_template(Wsmall, ang)                       # inner: side in (shrunk) wallpaper pixels
-        for ls in np.arange(math.log(smin), math.log(smax), 0.05):
-            s = math.exp(ls) / field_scale                              # field px per (full) wallpaper px
-            side_f = inner / kw * s                                     # template side in field pixels
-            d = min((1, 1.5, 2, 3, 4, 6, 8, 12, 16), key=lambda v: abs(math.log(max(1.0, side_f / tpx) / v)))
-            Fh = level(d)
-            n = max(8, round(side_f / d))
-            if n >= min(Fh.shape): continue
-            Td = _hp(np.asarray(T.resize((n, n), Image.LANCZOS), np.float32), 3)
-            m = _ncc_map(Fh, Td)
-            i = int(m.argmax()); y, x = divmod(i, m.shape[1])
-            if m.flat[i] > best[0]:
-                best = (float(m.flat[i]), s, float(ang), (x + n / 2) * d, (y + n / 2) * d)
+    temps = {a: _square_template(Wsmall, a) for a in angles}
+    inner = temps[angles[0]][1]
+    # every scale to try, grouped by the shrink factor of the field that suits it
+    groups = {}
+    for ls in np.arange(math.log(smin), math.log(smax), 0.05):
+        s = math.exp(ls) / field_scale
+        side_f = inner / kw * s
+        d = min((1, 1.5, 2, 3, 4, 6, 8, 12, 16), key=lambda v: abs(math.log(max(1.0, side_f / tpx) / v)))
+        groups.setdefault(d, []).append(s)
+    best = (-1, None, None, None, None)
+    for d, scales in sorted(groups.items(), reverse=True):
+        Fh = _hp(np.asarray(Fimg.resize((round(Fimg.width / d), round(Fimg.height / d)), Image.BILINEAR), np.float32), 3)
+        for ang in angles:
+            T, inn = temps[ang]
+            for s in scales:
+                n = max(8, round(inn / kw * s / d))
+                if n >= min(Fh.shape): continue
+                Td = _hp(np.asarray(T.resize((n, n), Image.LANCZOS), np.float32), 3)
+                m = _ncc_map(Fh, Td)
+                i = int(m.argmax()); y, x = divmod(i, m.shape[1])
+                if m.flat[i] > best[0]:
+                    best = (float(m.flat[i]), s, float(ang), (x + n / 2) * d, (y + n / 2) * d)
+                del m
+        del Fh
     return best
 
 
@@ -404,8 +409,10 @@ def place_rotsearch(walls, orig, work, names, out_name):
     """Full search over rotation and scale for close-ups the other methods can't place; results to out_name."""
     fields = json.load(open(os.path.join(work, 'fields.json')))
     placed = json.load(open(os.path.join(work, 'walls.json')))
-    res = {}
+    out_path = os.path.join(work, out_name)
+    res = json.load(open(out_path)) if os.path.exists(out_path) else {}      # resume: skip the ones already done
     for name in names:
+        if name in res: continue
         p = placed[name]; fd = fields[p['field']]
         wall = os.path.join(walls, f'Roman - {name}.jpg'); fpath = os.path.join(orig, fd['file'])
         fscale = math.sqrt(abs(np.linalg.det(np.array(fd['wcs']['M'])))) * 3600 * fd['downscale']
