@@ -721,6 +721,38 @@
 "caption": "These two beautifully matched spiral galaxies are flattened disks that are similarly inclined along our line of sight, and both have strikingly similar smooth, swirling arms. Given the rich diversity of galaxies seen through this Roman image, it is unique to find such a visually similar pair right next to one another.",
 "url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-reveals-cosmic-confetti-sprinkled-in-distant-galaxy-cluster/",
 "credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Abell 3128: Wispy Merger",
+"file": "abell-3128-wispy-merger.jpg",
+"target": "Abell 3128",
+"wcs": {
+"ra0": 52.47,
+"dec0": -52.6,
+"M": [
+[
+-1.4202999643684963e-05,
+2.6665726567845727e-05
+],
+[
+-2.6665726567845727e-05,
+-1.4202999643684963e-05
+]
+],
+"t": [
+-0.06831851084222003,
+0.10434694076367551
+],
+"size": [
+1900,
+1069
+]
+},
+"widthDeg": 0.0574,
+"heightDeg": 0.03229,
+"caption": "The galaxy in the lower right of this collection looks like it is shedding wisps of steam, but these are actually twists of stars. They provide evidence that the galaxy is in the process of merging with another that came into its gravitational influence. Over time as the merger settles down, the resulting galaxy may look more like the barred disk galaxy at the upper left of this image.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-reveals-cosmic-confetti-sprinkled-in-distant-galaxy-cluster/",
+"credit": "NASA, STScI, Caltech/IPAC"
 }
 ]
 }
