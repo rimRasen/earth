@@ -35,6 +35,13 @@ It runs as a web page or as a Windows desktop app (a small WebView2 window). Bot
 - **Click a place** for the nearest city, local time and time zone, how high the sun is, and today's sunrise, sunset and
   day length (polar day and night included).
 
+- **Look Up.** Click a place, then **Look up ↑**: the camera dives to the ground and tilts up to that place's sky at
+  the app's time. Stars, the Sun, the Moon (real size, showing its phase) and the planets are at their real positions
+  (astronomy-engine, topocentric), with constellation figures and names. The sky is a single-scattering atmosphere with
+  ozone and an Earth-shadow test, so you get blue days, sunsets, and twilight that fades to night; fainter stars appear
+  as it darkens, and the Moon brightens the sky. Click a star or planet for what it is, how high it is, its distance,
+  and when it rises and sets. The time controls work here too.
+
 ## Controls
 
 | | |
@@ -47,6 +54,10 @@ It runs as a web page or as a Windows desktop app (a small WebView2 window). Bot
 | L | back to live time |
 | C / M / G | clouds / Moon / grid on or off |
 | F11 | full screen |
+| U | look up from the place on the card |
+| In the sky: drag / scroll / arrows / + − | look around / zoom |
+| In the sky: A / H / K / N | daylight sky / ground / constellations / names |
+| Esc | close the card, then back to Earth |
 
 The bar at the bottom has playback speeds (real time, 1 hour per second, a day in 10 seconds, a year in a minute at a
 fixed time of day), time and date sliders, and the **Layers** and **Events** panels. Layer choices are remembered.
@@ -106,6 +117,9 @@ The code in this repository is MIT licensed (see `LICENSE`). Data and imagery ke
   The Space Devs Launch Library 2.
 - **Stars:** `web/data/stars.json` is derived from the [HYG database](https://github.com/astronexus/HYG-Database) v4.1
   and is licensed CC BY-SA 4.0.
+- **Constellations:** figures, names and label positions in `web/data/sky.json` come from
+  [d3-celestial](https://github.com/ofrohn/d3-celestial) (BSD 3-clause, © 2015 Olaf Frohn; full notice in
+  `web/data/NOTICE.md`); its named stars come from HYG (CC BY-SA 4.0).
 - **Time zones:** `web/data/tz.png` and `tz.json` are derived from
   [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) and are licensed under the
   Open Database License (ODbL) 1.0.

@@ -13,7 +13,7 @@ if os.path.isdir(out):
     shutil.rmtree(out)
 os.makedirs(os.path.join(out, 'tex'))
 
-for name in ['index.html', 'earth.js', 'sun.js', 'sky.js', 'info.js', 'moon.js', 'events.js', 'search.js']:
+for name in ['index.html', 'earth.js', 'sun.js', 'sky.js', 'info.js', 'moon.js', 'events.js', 'search.js', 'lookup.js']:
     shutil.copy2(os.path.join(web, name), out)
 # three.js comes from the jsDelivr CDN in the web version (the page host allows it); the desktop app ships its own copy
 CDN = 'https://cdn.jsdelivr.net/npm/three@0.187.0'

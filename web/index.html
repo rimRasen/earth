@@ -94,8 +94,26 @@
   #info .more:hover { text-decoration: underline; }
   #tzlabels .tzl { position: fixed; left: 0; top: 0; font-size: 11px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px #000, 0 0 6px #000; pointer-events: none; white-space: nowrap; }
 
+  /* Look Up (sky view) */
+  #skylabels .skl { position: fixed; left: 0; top: 0; display: none; pointer-events: none; white-space: nowrap; text-shadow: 0 1px 3px #000, 0 0 6px #000; }
+  #skylabels .skl.star { font-size: 11px; color: rgba(200,215,235,.75); margin: 6px 0 0 7px; }
+  #skylabels .skl.pl { font-size: 12px; font-weight: 600; color: #ffe2a8; margin: 7px 0 0 9px; }
+  #skylabels .skl.con { font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: rgba(130,165,230,.55); transform-origin: 0 0; translate: -50% -50%; }
+  #skylabels .skl.cmp { font-size: 15px; font-weight: 700; color: #ffcf6e; translate: -50% -130%; }
+  #skylabels .skl.cmp.minor { font-size: 11.5px; font-weight: 600; color: rgba(255,207,110,.7); }
+  #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .35s; z-index: 4; }
+  #fade.on { opacity: 1; }
+  #back { display: none; font-weight: 600; }
+  body.sky #back { display: inline-block; }
+  .skyonly { display: none !important; }
+  body.sky .skyonly { display: revert !important; }
+  body.sky .earthonly { display: none !important; }
+  #info .look { margin-top: 10px; width: 100%; padding: 7px 10px; border-radius: 8px; background: rgba(124,196,255,.18); font-weight: 600; }
+  #info .look:hover { background: rgba(124,196,255,.30); }
+  body.sky #info .look { display: none; }
   #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #8fa1b5; font-size: 14px; letter-spacing: .08em; transition: opacity .8s; pointer-events: none; }
   body.shot #bar, body.shot #hud, body.shot #hint, body.shot #credits, body.shot #searchbox { display: none; }
+  body.shot.labels #skylabels { display: block; }
 
   /* narrow windows and phones: the bar wraps, the hint goes */
   @media (max-width: 1040px) {
@@ -136,8 +154,11 @@
 </div>
 <div id="searchbox"><input id="search" type="search" placeholder="Search a place or coordinates  ( / )" autocomplete="off" spellcheck="false" aria-label="Search a place"><ul id="results" hidden></ul></div>
 <div id="tzlabels" hidden></div>
+<div id="skylabels" hidden></div>
+<div id="fade"></div>
 
 <div id="bar">
+  <button class="btn" id="back" title="Back to the globe (Esc)">← Earth</button>
   <button class="btn on" id="live" title="Jump back to the real current time (L)">Live</button>
   <button class="btn" id="play" title="Play / pause (Space)">❚❚</button>
   <div class="seg" id="speeds" title="Playback speed">
@@ -157,6 +178,14 @@
 
 <div class="panel" id="layers" hidden>
   <button class="x" title="Close">×</button>
+  <div class="skyonly">
+  <h4>Sky view</h4>
+  <label><input type="checkbox" id="ly-atmo"> Daylight and twilight <small>A</small></label>
+  <label><input type="checkbox" id="ly-ground"> Ground <small>H</small></label>
+  <label><input type="checkbox" id="ly-lines"> Constellations <small>K</small></label>
+  <label><input type="checkbox" id="ly-names"> Names <small>N</small></label>
+  </div>
+  <div class="earthonly">
   <h4>Sky and weather</h4>
   <label><input type="checkbox" id="ly-clouds"> Clouds <small>C</small></label>
   <label><input type="checkbox" id="ly-moon"> Moon <small>M</small></label>
@@ -169,16 +198,17 @@
   <label><input type="checkbox" id="ly-tropics"> Equator, tropics and polar circles</label>
   <label><input type="checkbox" id="ly-tz"> Time zones</label>
   <label><input type="checkbox" id="ly-terminator"> Day/night line and twilight</label>
+  </div>
 </div>
 <div class="panel" id="events" hidden>
   <button class="x" title="Close">×</button>
   <div id="events-body"></div>
 </div>
 
-<div id="credits">Imagery: NASA Blue Marble, Black Marble and GIBS (NOAA-20, NOAA-21, Aqua) · Moon: USGS / LRO · Earthquakes: USGS · Aurora: NOAA SWPC · Launches: The Space Devs · Stars: <a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG database</a>, CC BY-SA 4.0 · Places: Natural Earth · Time zones: <a href="https://github.com/evansiroky/timezone-boundary-builder" target="_blank" rel="noopener">timezone-boundary-builder</a>, ODbL</div>
+<div id="credits">Imagery: NASA Blue Marble, Black Marble and GIBS (NOAA-20, NOAA-21, Aqua) · Moon: USGS / LRO · Earthquakes: USGS · Aurora: NOAA SWPC · Launches: The Space Devs · Stars: <a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG database</a>, CC BY-SA 4.0 · Constellations: <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener">d3-celestial</a> · Planets: astronomy-engine · Places: Natural Earth · Time zones: <a href="https://github.com/evansiroky/timezone-boundary-builder" target="_blank" rel="noopener">timezone-boundary-builder</a>, ODbL</div>
 <div id="hint">Drag to rotate · Scroll to zoom · Click a place or marker for details · Double-click to fly there · / to search · F11 full screen</div>
 <div id="pin"></div>
-<div id="info"><button class="x" title="Close (Esc)">×</button><h3></h3><div class="ll"></div><div class="big"></div><div class="date"></div><div class="rows"></div><a class="more" target="_blank" rel="noopener" hidden></a></div>
+<div id="info"><button class="x" title="Close (Esc)">×</button><h3></h3><div class="ll"></div><div class="big"></div><div class="date"></div><div class="rows"></div><a class="more" target="_blank" rel="noopener" hidden></a><button class="btn look" title="See the sky above this place (U)">Look up ↑</button></div>
 <script type="module" src="./earth.js"></script>
 </body>
 </html>

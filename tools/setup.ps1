@@ -6,7 +6,7 @@
   Needs Windows 10/11 (curl.exe and .NET Framework 4.8 are built in) and Python 3 with Pillow and numpy
   (pip install pillow numpy). Downloads about 400 MB into .cache\ and writes about 350 MB of images to web\tex\.
   -CloudDate     day of satellite imagery used for the cloud layer (default: yesterday, UTC)
-  -RebuildData   also rebuild web\data\ (stars, places, time zones) from their sources (about 80 MB more)
+  -RebuildData   also rebuild web\data\ (stars, constellations, places, time zones) from their sources (about 80 MB more)
   -SkipTextures  only fetch three.js and WebView2 and compile
 #>
 param(
@@ -62,6 +62,9 @@ if ($RebuildData) {
   Get-File 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_populated_places_simple.geojson' (Join-Path $d 'places.geojson')
   Get-File 'https://github.com/evansiroky/timezone-boundary-builder/releases/download/2026f/timezones-with-oceans.geojson.zip' (Join-Path $d 'tz.zip')
   & python -I (Join-Path $PSScriptRoot 'make_earth_data.py') $d (Join-Path $root 'web\data'); if ($LASTEXITCODE) { throw 'make_earth_data failed' }
+  Get-File 'https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/constellations.lines.json' (Join-Path $d 'constellations.lines.json')
+  Get-File 'https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/constellations.json' (Join-Path $d 'constellations.json')
+  & python -I (Join-Path $PSScriptRoot 'make_sky_data.py') $d (Join-Path $root 'web\data'); if ($LASTEXITCODE) { throw 'make_sky_data failed' }
 }
 
 Write-Host '4/5  compiling Earth.exe'

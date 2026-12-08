@@ -6,11 +6,13 @@ import { loadInfoData, describe, getPlaces, tzOffsetRaster, offsetLabel } from '
 import { moonState, nextEclipses, makeMoon, placeMoon } from './moon.js';
 import { loadQuakes, loadLaunches, loadAurora, makeMarkers, setMarkers, countdown, ago } from './events.js';
 import { setupSearch } from './search.js';
+import { createSky } from './lookup.js';
 
 // ---------- options from the URL ----------
 // ?t=2024-06-21T12:00:00Z  fixed (paused) time     ?view=lon,lat,dist  starting camera
 // ?tier=8|16  day-map detail                       ?clouds=0           start with clouds off
 // ?layers=grid,tz,...  start with exactly these layers on
+// ?look=lat,lon[,az,alt,fov]  start in the sky view above that place
 // ?shot  test mode: no UI, no auto-rotate, no live feeds, sets window.earthReady once everything has loaded
 const params = new URLSearchParams(location.search);
 const SHOT = params.has('shot');
@@ -23,8 +25,9 @@ const TIERS = params.get('tiers') ? (([f, s]) => ({ fast: f, sharp: s }))(params
   : host ? { fast: 8, sharp: 16 } : { fast: 4, sharp: 8 };
 
 // ---------- layers (remembered between visits) ----------
-const LAYERS = ['clouds', 'moon', 'quakes', 'aurora', 'launches', 'grid', 'tropics', 'tz', 'terminator'];
-const L = { clouds: true, moon: true, quakes: true, aurora: true, launches: true, grid: false, tropics: false, tz: false, terminator: false };
+const LAYERS = ['clouds', 'moon', 'quakes', 'aurora', 'launches', 'grid', 'tropics', 'tz', 'terminator', 'atmo', 'ground', 'lines', 'names'];
+const L = { clouds: true, moon: true, quakes: true, aurora: true, launches: true, grid: false, tropics: false, tz: false, terminator: false,
+  atmo: true, ground: true, lines: true, names: true };
 try { Object.assign(L, JSON.parse(localStorage.getItem('earth.layers.v1')) || {}); } catch { }
 if (params.get('clouds') === '0') L.clouds = false;
 if (params.has('layers')) { const on = params.get('layers').split(','); for (const k of LAYERS) L[k] = on.includes(k); }
@@ -47,6 +50,7 @@ controls.enablePan = false;
 controls.minDistance = 1.08;
 controls.maxDistance = 10;
 controls.zoomSpeed = 0.8;
+const sky = createSky({ renderer, onDirty: () => { dirty = true; } });
 
 // ---------- time ----------
 // live: follow the real clock.  Otherwise `sim` advances at `speed` (sim seconds per second) while playing.
@@ -380,6 +384,7 @@ function updateSun() {
   } catch { }
   syncTextures();
   if (L.tz) updateTzOverlay();
+  if (sky.S.active) sky.update(d);
 
   const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   const hud = time + '|' + d.toDateString();
@@ -389,8 +394,11 @@ function updateSun() {
     $('hud-date').textContent = d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
       + '  ·  ' + d.toISOString().slice(11, 16) + ' UTC';
   }
-  $('hud-sun').textContent = 'Sun overhead: ' + fmtLL(s.lat, s.lon);
-  $('hud-moon').textContent = moonNow ? `Moon: ${moonNow.name.toLowerCase()}, ${Math.round(moonNow.frac * 100)}% lit` + (cloudsDate ? `  ·  Clouds: ${cloudsDate}` : '') : '';
+  if (sky.S.active) skyHud(d);
+  else {
+    $('hud-sun').textContent = 'Sun overhead: ' + fmtLL(s.lat, s.lon);
+    $('hud-moon').textContent = moonNow ? `Moon: ${moonNow.name.toLowerCase()}, ${Math.round(moonNow.frac * 100)}% lit` + (cloudsDate ? `  ·  Clouds: ${cloudsDate}` : '') : '';
+  }
   $('hud-mode').textContent = T.live ? '' : !T.playing ? 'Paused' : T.speed === 'year' ? 'Year in 1 min' : T.speed === 1 ? 'Replay' : T.speed === 3600 ? '1 h/s' : 'Day in 10 s';
 
   if (T.scrubbing !== 'time') $('timeSl').value = d.getHours() * 60 + d.getMinutes();
@@ -398,6 +406,15 @@ function updateSun() {
   $('timeLbl').textContent = time;
   $('dateLbl').textContent = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   refreshInfo();
+}
+function skyHud(d) {
+  const S = sky.S;
+  const local = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZone: S.tz || 'UTC' });
+  $('hud-sun').textContent = `Looking up from ${S.title} · ${local} there`;
+  const sa = S.sunAlt;
+  const sunTxt = sa > 0 ? `Sun ${Math.round(sa)}° up` : sa > -6 ? 'Twilight' : sa > -12 ? 'Nautical twilight' : sa > -18 ? 'Astronomical twilight' : 'Night';
+  const m = moonNow ? `Moon ${Math.round(moonNow.frac * 100)}% lit, ${S.moonAlt > 0 ? Math.round(S.moonAlt) + '° up' : 'below the horizon'}` : '';
+  $('hud-moon').textContent = sunTxt + (m ? '  ·  ' + m : '');
 }
 function dayOfYear(d) { return Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(d.getFullYear(), 0, 1)) / 86400000); }
 
@@ -458,6 +475,8 @@ function applyLayers() {
   earthU.ovGrid.value = L.grid ? 1 : 0; earthU.ovTropics.value = L.tropics ? 1 : 0; earthU.ovTerm.value = L.terminator ? 1 : 0;
   earthU.ovTz.value = L.tz ? 1 : 0;
   if (L.tz) updateTzOverlay();
+  for (const k of ['atmo', 'ground', 'lines', 'names']) sky.S[k] = L[k];
+  if (sky.S.active) sky.setLayer('atmo', L.atmo);
   refreshMarkers(); saveLayers(); setUi();
 }
 function toggleLayer(k, on = !L[k]) { L[k] = on; applyLayers(); }
@@ -580,6 +599,7 @@ function pickEarth(x, y) {
 let clickTimer = null;
 renderer.domElement.addEventListener('dblclick', e => {
   clearTimeout(clickTimer);
+  if (sky.S.active) return;
   const hit = pickEarth(e.clientX, e.clientY);
   if (!hit) return;
   const r = camera.position.length();
@@ -619,6 +639,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (moved > 5 || !quick) return;
   clearTimeout(clickTimer);
   const x = e.clientX, y = e.clientY;
+  if (sky.S.active) { showSkyObj(sky.pick(x, y)); return; }
   clickTimer = setTimeout(() => {           // wait a moment so a double-click flies instead
     const ev = pickMarker(x, y);
     if (ev) { showEvent(ev); return; }
@@ -627,9 +648,11 @@ renderer.domElement.addEventListener('pointerup', e => {
     showPlace(hit.point.clone().normalize());
   }, 260);
 });
-function showPlace(v) { infoAt = v; infoEvent = null; lastInfo = 0; refreshInfo(true); }
+function showPlace(v) { infoAt = v; infoEvent = null; skyObj = null; lastInfo = 0; refreshInfo(true); }
+let skyObj = null;
+function showSkyObj(o) { infoAt = null; infoEvent = null; skyObj = o; if (!o) { closeInfo(); return; } fillCard(o); positionInfo(); }
 function showEvent(ev) { infoEvent = ev; infoAt = new THREE.Vector3().fromArray(lonLatToVec(ev.lon, ev.lat)); lastInfo = 0; refreshInfo(true); }
-function closeInfo() { infoAt = null; infoEvent = null; $('info').classList.remove('show'); $('pin').classList.remove('show'); dirty = true; }
+function closeInfo() { infoAt = null; infoEvent = null; skyObj = null; $('info').classList.remove('show'); $('pin').classList.remove('show'); dirty = true; }
 document.querySelector('#info .x').onclick = closeInfo;
 function fillCard({ title, sub, big, date, rows, link }) {
   const box = $('info');
@@ -663,11 +686,17 @@ function refreshInfo(force) {
   positionInfo();
 }
 function positionInfo() {
-  if (!infoAt) return;
+  if (!infoAt && !skyObj) return;
   const box = $('info'), pin = $('pin');
-  const facing = infoAt.dot(tmpV.copy(camera.position).normalize()) > 0.08;
-  tmpV.copy(infoAt).multiplyScalar(1.001).project(camera);
-  const x = (tmpV.x + 1) / 2 * innerWidth, y = (1 - tmpV.y) / 2 * innerHeight;
+  let facing, x, y;
+  if (skyObj) {
+    const p = sky.screenOf(skyObj.world);
+    facing = !!p; x = p?.x ?? 0; y = p?.y ?? 0;
+  } else {
+    facing = infoAt.dot(tmpV.copy(camera.position).normalize()) > 0.08;
+    tmpV.copy(infoAt).multiplyScalar(1.001).project(camera);
+    x = (tmpV.x + 1) / 2 * innerWidth; y = (1 - tmpV.y) / 2 * innerHeight;
+  }
   pin.classList.toggle('show', facing);
   box.style.visibility = facing ? 'visible' : 'hidden';
   pin.style.transform = `translate(${x}px, ${y}px)`;
@@ -682,7 +711,10 @@ function positionInfo() {
 // search
 setupSearch({
   input: $('search'), list: $('results'), getPlaces,
-  onPick: r => { const v = new THREE.Vector3().fromArray(lonLatToVec(r.lon, r.lat)); flyTo(r.lon, r.lat, 2.0); showPlace(v); },
+  onPick: r => {
+    if (sky.S.active) { closeInfo(); fadeSwap(() => enterSky(r.lon, r.lat)); return; }
+    const v = new THREE.Vector3().fromArray(lonLatToVec(r.lon, r.lat)); flyTo(r.lon, r.lat, 2.0); showPlace(v);
+  },
 });
 
 // keyboard
@@ -690,10 +722,19 @@ window.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' && (e.target.type === 'text' || e.target.type === 'search')) return;
   if (e.target.tagName === 'INPUT' && e.key.startsWith('Arrow')) return;
   if (e.key === 'F11' || (e.key === 'Enter' && e.altKey)) { e.preventDefault(); toggleFullscreen(); }
-  else if (e.key === 'Escape') { if (infoAt) closeInfo(); else host?.postMessage('exit-fullscreen'); }
+  else if (e.key === 'Escape') { if (infoAt || skyObj) closeInfo(); else if (sky.S.active) backToEarth(); else host?.postMessage('exit-fullscreen'); }
+  else if (sky.S.active && e.key.startsWith('Arrow')) { e.preventDefault(); const st = sky.S.fov / 12; sky.nudge(e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0, e.key === 'ArrowUp' ? st : e.key === 'ArrowDown' ? -st : 0); }
+  else if (sky.S.active && (e.key === '+' || e.key === '=')) sky.setFov(sky.S.fov / 1.25);
+  else if (sky.S.active && (e.key === '-' || e.key === '_')) sky.setFov(sky.S.fov * 1.25);
+  else if (sky.S.active && (e.key === 'a' || e.key === 'A')) toggleLayer('atmo');
+  else if (sky.S.active && (e.key === 'h' || e.key === 'H')) toggleLayer('ground');
+  else if (sky.S.active && (e.key === 'k' || e.key === 'K')) toggleLayer('lines');
+  else if (sky.S.active && (e.key === 'n' || e.key === 'N')) toggleLayer('names');
+  else if ((e.key === 'u' || e.key === 'U') && infoAt && !sky.S.active) lookUpHere();
   else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
   else if (e.key === '/' || (e.key === 'f' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); $('search').focus(); }
   else if (e.key === 'l' || e.key === 'L') goLive();
+  else if (sky.S.active) return;
   else if (e.key === 'c' || e.key === 'C') toggleLayer('clouds');
   else if (e.key === 'g' || e.key === 'G') toggleLayer('grid');
   else if (e.key === 'm' || e.key === 'M') toggleLayer('moon');
@@ -719,18 +760,76 @@ function wake() {
 for (const ev of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(ev, wake);
 wake();
 
+// ---------- Look Up: dive to a place and see its sky ----------
+let skyBusy = false;
+function fadeSwap(fn) {
+  const f = $('fade');
+  f.classList.add('on');
+  return new Promise(res => setTimeout(() => { fn(); dirty = true; requestAnimationFrame(() => { f.classList.remove('on'); res(); }); }, 380));
+}
+function enterSky(lon, lat, opts = {}) {
+  const r = describe(lat, lon, simDate());
+  closeInfo();
+  cancelFly(); controls.enabled = false; controls.autoRotate = false;
+  document.body.classList.add('sky');
+  $('hint').textContent = 'Drag to look around · Scroll to zoom · Click a star or planet · Esc back to Earth';
+  sky.S.tz = r.tz;
+  for (const k of ['atmo', 'ground', 'lines', 'names']) sky.S[k] = L[k];
+  sky.enter({ lat, lon, title: r.title, date: simDate(), ...opts });
+  updateSun();
+}
+async function lookUp(lon, lat) {
+  if (skyBusy || sky.S.active) return;
+  skyBusy = true;
+  closeInfo();
+  flyTo(lon, lat, 1.6);
+  fly.dur = 1300;
+  await new Promise(r => setTimeout(r, 1250));
+  flyToDir(new THREE.Vector3().fromArray(lonLatToVec(lon, lat)), 1.09);
+  fly.dur = 700;
+  await new Promise(r => setTimeout(r, 500));
+  await fadeSwap(() => enterSky(lon, lat));
+  skyBusy = false;
+}
+function lookUpHere() {
+  if (!infoAt) return;
+  const ll = vecToLonLat(infoAt.x, infoAt.y, infoAt.z);
+  lookUp(ll.lon, ll.lat);
+}
+document.querySelector('#info .look').onclick = lookUpHere;
+async function backToEarth() {
+  if (skyBusy || !sky.S.active) return;
+  skyBusy = true;
+  const { lat, lon } = sky.S;
+  closeInfo();
+  await fadeSwap(() => {
+    sky.exit();
+    document.body.classList.remove('sky');
+    $('hint').textContent = 'Drag to rotate · Scroll to zoom · Click a place or marker for details · Double-click to fly there · / to search · F11 full screen';
+    placeCamera(lon, lat, 1.12);
+    controls.enabled = true;
+    updateSun();
+  });
+  flyTo(lon, lat, 2.4); fly.r1 = 2.4; fly.dur = 1600;
+  skyBusy = false;
+}
+$('back').onclick = backToEarth;
+
 // ---------- render loop (draws only when something changed) ----------
 let dirty = true;
 let lastSunUpdate = 0, lastPulse = 0;
 let lastT = performance.now();
 function frame(t) {
   const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
-  if (!SHOT && !controls.autoRotate && !fly && t - lastInteract > IDLE_MS) controls.autoRotate = true;
-  if (fly) { stepFly(t); dirty = true; }
-  const dist = camera.position.length();
-  controls.rotateSpeed = Math.min(0.8, 0.06 + (dist - 1) * 0.35);
-  controls.zoomSpeed = dist < 1.6 ? 0.5 : 0.8;
-  if (controls.update(dt)) dirty = true;
+  if (sky.S.active) { if (sky.tick(t)) dirty = true; }
+  else {
+    if (!SHOT && !controls.autoRotate && !fly && t - lastInteract > IDLE_MS) controls.autoRotate = true;
+    if (fly) { stepFly(t); dirty = true; }
+    const dist = camera.position.length();
+    controls.rotateSpeed = Math.min(0.8, 0.06 + (dist - 1) * 0.35);
+    controls.zoomSpeed = dist < 1.6 ? 0.5 : 0.8;
+    if (controls.update(dt)) dirty = true;
+  }
 
   if (T.live) {
     if (t - lastSunUpdate > 1000) { T.sim = Date.now(); lastSunUpdate = t; updateSun(); if (!$('events').hidden) renderEvents(); dirty = true; }
@@ -744,7 +843,11 @@ function frame(t) {
   } else if (t - lastSunUpdate > 1000) { lastSunUpdate = t; syncTextures(); }
 
   if (markers.visible && EV.pulse && t - lastPulse > 50) { lastPulse = t; markers.material.uniforms.time.value = t / 1000; dirty = true; }
-  if (dirty) { renderer.render(scene, camera); positionInfo(); positionTzLabels(); dirty = false; }
+  if (dirty) {
+    if (sky.S.active) sky.render();
+    else { renderer.render(scene, camera); positionTzLabels(); }
+    positionInfo(); dirty = false;
+  }
 }
 
 window.addEventListener('resize', () => {
@@ -788,6 +891,7 @@ function fmtDay(iso) { return new Date(iso + 'T12:00:00Z').toLocaleDateString(un
     placeCamera(s.lon + 65, 18, Math.min(controls.maxDistance, Math.max(3.9, 1.22 / Math.sin(half))));
   }
   setUi();
+  const look = (params.get('look') || '').split(',').map(Number);
 
   const b = monthBlend(simDate());
   const firstTier = wantTierParam || TIERS.fast;
@@ -804,7 +908,7 @@ function fmtDay(iso) { return new Date(iso + 'T12:00:00Z').toLocaleDateString(un
 
   const pending = [
     makeStars('./data/stars.json', renderer.getPixelRatio()).then(p => { stars = p; scene.add(p); }),
-    loadBitmapTexture('./tex/moon.jpg').then(t => { moonMesh = makeMoon(t, earthU.sunDir); moonMesh.visible = L.moon; scene.add(moonMesh); }),
+    loadBitmapTexture('./tex/moon.jpg').then(t => { moonMesh = makeMoon(t, earthU.sunDir); moonMesh.visible = L.moon; scene.add(moonMesh); return sky.load(t); }),
     loadInfoData().then(() => { if (L.tz) updateTzOverlay(); }),
   ].map(p => p.catch(e => host?.postMessage('error:' + e.message)));
   freshClouds();
@@ -813,14 +917,18 @@ function fmtDay(iso) { return new Date(iso + 'T12:00:00Z').toLocaleDateString(un
   applyLayers();
   await Promise.all(pending);
   updateSun(); applyLayers();
+  if (look.length >= 2 && look.every(Number.isFinite)) {          // after the stars and place names have loaded
+    const [la, lo, az, alt, fov] = look;
+    enterSky(lo, la, { az, alt, fov, animate: !SHOT });
+  }
 
   host?.postMessage('ready:' + gpuName());
   if (SHOT) {
     const want = wantTierParam || TIERS.sharp;
-    const wait = () => { dirty = true; if (assignedTier === want && stars) setTimeout(() => { dirty = true; requestAnimationFrame(() => { window.earthReady = true; }); }, 300); else setTimeout(wait, 100); };
+    const wait = () => { dirty = true; if (assignedTier === want && stars && (!sky.S.active || sky.S.ready)) setTimeout(() => { dirty = true; requestAnimationFrame(() => { window.earthReady = true; }); }, 300); else setTimeout(wait, 100); };
     wait();
   }
 })();
 
 // small API for the desktop host and for tests
-window.earth = { camera, controls, scene, renderer, T, L, EV, earthU, TIERS, describe, subsolarPoint, vecToLonLat, toggleLayer, setTime, flyTo, goEclipse, get tier() { return assignedTier; }, get moon() { return moonNow; } };
+window.earth = { sky, enterSky, lookUp, backToEarth, camera, controls, scene, renderer, T, L, EV, earthU, TIERS, describe, subsolarPoint, vecToLonLat, toggleLayer, setTime, flyTo, goEclipse, get tier() { return assignedTier; }, get moon() { return moonNow; } };
