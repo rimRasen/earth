@@ -2,20 +2,33 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { subsolarPoint, lonLatToVec, vecToLonLat } from './sun.js';
 import { makeStars, orientSky, makeSun, placeSun } from './sky.js';
-import { loadInfoData, describe } from './info.js';
+import { loadInfoData, describe, getPlaces, tzOffsetRaster, offsetLabel } from './info.js';
+import { moonState, nextEclipses, makeMoon, placeMoon } from './moon.js';
+import { loadQuakes, loadLaunches, loadAurora, makeMarkers, setMarkers, countdown, ago } from './events.js';
+import { setupSearch } from './search.js';
 
 // ---------- options from the URL ----------
 // ?t=2024-06-21T12:00:00Z  fixed (paused) time     ?view=lon,lat,dist  starting camera
 // ?tier=8|16  day-map detail                       ?clouds=0           start with clouds off
-// ?shot  test mode: no UI, no auto-rotate, sets window.earthReady once everything has loaded
+// ?layers=grid,tz,...  start with exactly these layers on
+// ?shot  test mode: no UI, no auto-rotate, no live feeds, sets window.earthReady once everything has loaded
 const params = new URLSearchParams(location.search);
 const SHOT = params.has('shot');
 if (SHOT) document.body.classList.add('shot');
 const $ = id => document.getElementById(id);
 const host = window.chrome?.webview || null;          // present inside the desktop app (WebView2)
+const SITE = 'https://rimrasen.github.io/earth/';     // the public web version, rebuilt daily with fresh clouds
 // Day-map detail: the desktop app ships 8K + 16K maps, the web version 4K + 8K. ?tiers=8,16 overrides.
 const TIERS = params.get('tiers') ? (([f, s]) => ({ fast: f, sharp: s }))(params.get('tiers').split(',').map(Number))
   : host ? { fast: 8, sharp: 16 } : { fast: 4, sharp: 8 };
+
+// ---------- layers (remembered between visits) ----------
+const LAYERS = ['clouds', 'moon', 'quakes', 'aurora', 'launches', 'grid', 'tropics', 'tz', 'terminator'];
+const L = { clouds: true, moon: true, quakes: true, aurora: true, launches: true, grid: false, tropics: false, tz: false, terminator: false };
+try { Object.assign(L, JSON.parse(localStorage.getItem('earth.layers.v1')) || {}); } catch { }
+if (params.get('clouds') === '0') L.clouds = false;
+if (params.has('layers')) { const on = params.get('layers').split(','); for (const k of LAYERS) L[k] = on.includes(k); }
+const saveLayers = () => { try { localStorage.setItem('earth.layers.v1', JSON.stringify(L)); } catch { } };
 
 // ---------- renderer, scene, camera ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: SHOT });
@@ -34,7 +47,6 @@ controls.enablePan = false;
 controls.minDistance = 1.08;
 controls.maxDistance = 10;
 controls.zoomSpeed = 0.8;
-controls.zoomToCursor = false;
 
 // ---------- time ----------
 // live: follow the real clock.  Otherwise `sim` advances at `speed` (sim seconds per second) while playing.
@@ -47,7 +59,7 @@ const T = {
 const simDate = () => new Date(T.sim);
 const YEAR_DAYS_PER_SEC = 365.25 / 60;
 
-// ---------- day-map textures: 16K normally, 8K while racing through dates ----------
+// ---------- textures ----------
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 const wantTierParam = Number(params.get('tier')) || 0;
 const cache = new Map();          // "tier:month" -> { promise, tex }
@@ -104,9 +116,7 @@ function monthBlend(date) {
   return { a: m, b: m === 12 ? 1 : m + 1, mix: f };
 }
 let lastFast = -1e9, assignedTier = 0;
-function isFast() {
-  return (T.speed === 'year' && T.playing && !T.live) || T.scrubbing === 'date';
-}
+function isFast() { return (T.speed === 'year' && T.playing && !T.live) || T.scrubbing === 'date'; }
 function syncTextures() {
   const b = monthBlend(simDate());
   earthU.dayMix.value = b.mix;
@@ -120,28 +130,45 @@ function syncTextures() {
   if (!pair) {
     loadDay(b.a, want).catch(() => {}); loadDay(b.b, want).catch(() => {});
     pair = ready(other);
-    if (!pair && want === TIERS.sharp) { loadDay(b.a, TIERS.fast).catch(() => {}); loadDay(b.b, TIERS.fast).catch(() => {}); }   // quick first picture
+    if (!pair && want === TIERS.sharp) { loadDay(b.a, TIERS.fast).catch(() => {}); loadDay(b.b, TIERS.fast).catch(() => {}); }
   }
   if (pair && (earthU.dayA.value !== pair[0] || earthU.dayB.value !== pair[1])) {
     earthU.dayA.value = pair[0]; earthU.dayB.value = pair[1]; assignedTier = pair[2]; dirty = true;
   }
-  // drop maps for other months so graphics memory stays bounded
-  for (const [k, e] of cache) {
-    const [tier, m] = k.split(':').map(Number);
+  for (const [k, e] of cache) {           // drop maps for other months so graphics memory stays bounded
+    const m = Number(k.split(':')[1]);
     if (m === b.a || m === b.b) continue;
     if (e.tex && e.tex !== earthU.dayA.value && e.tex !== earthU.dayB.value) { e.tex.dispose(); cache.delete(k); }
   }
+}
+function emptyTex(r = 0) {
+  const t = new THREE.DataTexture(new Uint8Array([r]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+  t.needsUpdate = true; return t;
 }
 
 // ---------- Earth ----------
 const earthU = {
   dayA: { value: null }, dayB: { value: null }, dayMix: { value: 0 },
   nightMap: { value: null }, waterMap: { value: null }, cloudMap: { value: null },
-  cloudsOn: { value: params.get('clouds') === '0' ? 0 : 1 },
+  cloudsOn: { value: L.clouds ? 1 : 0 },
   sunDir: { value: new THREE.Vector3(1, 0, 0) },
+  moonDir: { value: new THREE.Vector3(-1, 0, 0) }, moonPos: { value: new THREE.Vector3(-60, 0, 0) }, moonLight: { value: 0 },
+  auroraMap: { value: emptyTex() }, auroraOn: { value: 0 },
+  tzMap: { value: emptyTex() },
+  ovGrid: { value: 0 }, ovTropics: { value: 0 }, ovTz: { value: 0 }, ovTerm: { value: 0 },
 };
-const UV_FROM_DIR = /* glsl */`
-  vec2 uvFromDir(vec3 d) { return vec2(atan(-d.z, d.x) / 6.28318530718 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.14159265359 + 0.5); }`;
+const SHARED_GLSL = /* glsl */`
+  vec2 uvFromDir(vec3 d) { return vec2(atan(-d.z, d.x) / 6.28318530718 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.14159265359 + 0.5); }
+  // fraction of the Sun hidden by the Moon, seen from point P on Earth (all in Earth radii)
+  float eclipseAt(vec3 P, vec3 S, vec3 moonPos) {
+    vec3 M = moonPos - P;
+    float along = dot(M, S);
+    if (along <= 0.0) return 0.0;
+    float rm = 0.2724 / along, rs = 0.004652;
+    float sep = length(M - S * along) / along;
+    float o = clamp((rs + rm - sep) / (2.0 * min(rs, rm)), 0.0, 1.0);
+    return o * min(1.0, (rm * rm) / (rs * rs));
+  }`;
 const earthMat = new THREE.ShaderMaterial({
   uniforms: earthU,
   vertexShader: /* glsl */`
@@ -152,10 +179,13 @@ const earthMat = new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * viewMatrix * wp;
     }`,
   fragmentShader: /* glsl */`
-    uniform sampler2D dayA, dayB, nightMap, waterMap, cloudMap;
-    uniform float dayMix, cloudsOn; uniform vec3 sunDir;
+    uniform sampler2D dayA, dayB, nightMap, waterMap, cloudMap, auroraMap, tzMap;
+    uniform float dayMix, cloudsOn, moonLight, auroraOn, ovGrid, ovTropics, ovTz, ovTerm;
+    uniform vec3 sunDir, moonDir, moonPos;
     varying vec2 vUv; varying vec3 vN; varying vec3 vPos;
-    ${UV_FROM_DIR}
+    ${SHARED_GLSL}
+    float lineAt(float v, float at, float w) { return 1.0 - smoothstep(0.6 * w, 1.6 * w, abs(v - at)); }
+    float gridLine(float v, float step) { float w = fwidth(v); float d = abs(fract(v / step + 0.5) - 0.5) * step; return 1.0 - smoothstep(0.5 * w, 1.5 * w, d); }
     void main() {
       vec3 N = normalize(vN);
       vec3 V = normalize(cameraPosition - vPos);
@@ -164,34 +194,65 @@ const earthMat = new THREE.ShaderMaterial({
       vec3 night = texture2D(nightMap, vUv).rgb;
       float water = texture2D(waterMap, vUv).r;
 
-      // cloud directly above (dims city lights) and the cloud that shades this spot from the sun
       vec2 gx = dFdx(vUv), gy = dFdy(vUv);
       float cloudHere = cloudsOn * textureGrad(cloudMap, vUv, gx, gy).r;
       vec3 sp = normalize(N + sunDir * (0.004 / max(mu, 0.25)));
       float shade = cloudsOn * textureGrad(cloudMap, uvFromDir(sp), gx, gy).r;
+      float sunK = 1.0 - 0.985 * eclipseAt(N, sunDir, moonPos);     // the Moon's shadow during a solar eclipse
 
-      // sunlight: soft exposure curve, softened across civil twilight
       float twi = smoothstep(-0.105, 0.0, mu);
       float diff = 1.0 - exp(-3.2 * max(mu, 0.0));
-      vec3 col = day * (diff * 1.15 * (1.0 - 0.45 * shade) + 0.035 * twi);
+      vec3 col = day * (diff * 1.15 * sunK * (1.0 - 0.45 * shade) + 0.035 * twi * sunK);
       float low = twi * (1.0 - smoothstep(0.0, 0.25, mu));
       col *= mix(vec3(1.0), vec3(1.15, 0.78, 0.55), low);
 
-      // sun glint on open water
       vec3 H = normalize(sunDir + V);
       float nh = max(dot(N, H), 0.0);
       float spec = pow(nh, 400.0) * 0.55 + pow(nh, 40.0) * 0.05;
-      col += vec3(1.0, 0.93, 0.8) * spec * water * smoothstep(0.0, 0.1, mu) * (1.0 - shade);
+      col += vec3(1.0, 0.93, 0.8) * spec * water * smoothstep(0.0, 0.1, mu) * (1.0 - shade) * sunK;
 
-      // city lights fade in as the sun drops 2..12 degrees below the horizon; cloud hides them
+      // night side: moonlight, city lights (hidden by cloud), aurora
       float nightF = 1.0 - smoothstep(-0.21, -0.035, mu);
+      col += day * vec3(0.55, 0.65, 0.85) * max(dot(N, moonDir), 0.0) * moonLight * 0.07 * (1.0 - twi) * (1.0 - 0.6 * cloudHere);
       col += night * nightF * 1.1 * (1.0 - 0.7 * cloudHere);
+      float au = auroraOn * smoothstep(0.04, 0.55, texture2D(auroraMap, vUv).r);
+      col += (vec3(0.12, 1.0, 0.42) * au + vec3(0.7, 0.12, 0.35) * au * au * 0.5) * (1.0 - smoothstep(-0.15, 0.05, mu)) * 0.95;
 
-      // atmospheric haze on the lit limb
       float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
       float lit = smoothstep(-0.15, 0.4, mu);
       vec3 haze = mix(vec3(0.95, 0.45, 0.2), vec3(0.35, 0.6, 1.0), smoothstep(0.0, 0.35, mu));
       col += haze * fres * lit * 0.55;
+
+      // ---- overlays ----
+      float lat = asin(clamp(N.y, -1.0, 1.0)) * 57.29578, lon = atan(-N.z, N.x) * 57.29578;
+      if (ovTz > 0.0) {
+        float tv = texture2D(tzMap, vUv).r * 255.0;
+        if (tv > 0.5) {
+          float off = (tv - 60.0) * 15.0;
+          float odd = mod(floor(off / 60.0 + 0.01), 2.0);
+          bool part = abs(mod(off, 60.0)) > 1.0;
+          vec3 tint = part ? vec3(1.0, 0.55, 0.2) : (odd > 0.5 ? vec3(0.35, 0.6, 1.0) : vec3(0.95, 0.85, 0.5));
+          col = col * mix(vec3(1.0), tint * 1.25, 0.28 * ovTz) + tint * (part ? 0.05 : 0.025) * ovTz;   // faint, keeps night dark
+          col = mix(col, vec3(1.0), step(0.5, fwidth(tv)) * 0.5 * ovTz);
+        }
+      }
+      if (ovGrid > 0.0) col = mix(col, vec3(0.82, 0.9, 1.0), max(gridLine(lat, 15.0), gridLine(lon, 15.0)) * 0.32 * ovGrid);
+      if (ovTropics > 0.0) {
+        float w = fwidth(lat), dash = step(0.45, fract(lon / 4.0));
+        col = mix(col, vec3(1.0), lineAt(lat, 0.0, w) * 0.55 * ovTropics);
+        col = mix(col, vec3(1.0, 0.72, 0.3), (lineAt(lat, 23.44, w) + lineAt(lat, -23.44, w)) * dash * 0.8 * ovTropics);
+        col = mix(col, vec3(0.5, 0.85, 1.0), (lineAt(lat, 66.56, w) + lineAt(lat, -66.56, w)) * dash * 0.8 * ovTropics);
+      }
+      if (ovTerm > 0.0) {
+        // sunset line, end of civil twilight (sun 6° down, dashed) and full night (18° down, dotted);
+        // dashes are measured along the line: distance around the sub-solar axis
+        float w = fwidth(mu);
+        vec3 ax = normalize(cross(sunDir, vec3(0.0, 1.0, 0.0)) + vec3(1e-4));
+        float along = atan(dot(N, cross(sunDir, ax)), dot(N, ax)) * 57.29578;
+        col = mix(col, vec3(1.0, 0.62, 0.25), lineAt(mu, 0.0, w) * 0.9 * ovTerm);
+        col = mix(col, vec3(0.65, 0.7, 1.0), lineAt(mu, -0.1045, w) * step(0.45, fract(along / 2.5)) * 0.6 * ovTerm);
+        col = mix(col, vec3(0.5, 0.55, 0.95), lineAt(mu, -0.3090, w) * step(0.7, fract(along / 1.2)) * 0.5 * ovTerm);
+      }
 
       gl_FragColor = vec4(col, 1.0);
       #include <tonemapping_fragment>
@@ -202,33 +263,36 @@ const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 384, 192), earthMat);
 scene.add(earth);
 
 // ---------- clouds ----------
-const cloudU = { cloudMap: earthU.cloudMap, sunDir: earthU.sunDir, opacity: { value: earthU.cloudsOn.value } };
+const cloudU = { cloudMap: earthU.cloudMap, sunDir: earthU.sunDir, moonDir: earthU.moonDir, moonPos: earthU.moonPos, moonLight: earthU.moonLight, opacity: { value: L.clouds ? 1 : 0 } };
 const cloudMat = new THREE.ShaderMaterial({
   uniforms: cloudU,
   vertexShader: /* glsl */`
     varying vec2 vUv; varying vec3 vN; varying vec3 vPos;
     void main() { vUv = uv; vN = normalize(position); vec4 wp = modelMatrix * vec4(position, 1.0); vPos = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
   fragmentShader: /* glsl */`
-    uniform sampler2D cloudMap; uniform vec3 sunDir; uniform float opacity;
+    uniform sampler2D cloudMap; uniform vec3 sunDir, moonDir, moonPos; uniform float opacity, moonLight;
     varying vec2 vUv; varying vec3 vN; varying vec3 vPos;
+    ${SHARED_GLSL}
     void main() {
       vec3 N = normalize(vN);
       float mu = dot(N, sunDir);
       float a = texture2D(cloudMap, vUv).r * opacity;
       float twi = smoothstep(-0.12, 0.02, mu);
+      float sunK = 1.0 - 0.985 * eclipseAt(N, sunDir, moonPos);
       float diff = 1.0 - exp(-3.4 * max(mu, 0.0));
-      vec3 c = vec3(1.0) * (diff * 1.05 + 0.03 * twi);
+      vec3 c = vec3(1.0) * (diff * 1.05 + 0.03 * twi) * sunK;
       float low = twi * (1.0 - smoothstep(0.0, 0.2, mu));
       c *= mix(vec3(1.0), vec3(1.2, 0.72, 0.48), low);
-      c += vec3(0.020, 0.026, 0.040) * (1.0 - twi);          // faint moonlit cloud on the night side
-      a *= mix(0.45, 1.0, twi);
+      // night: clouds stay visible as a dim blue-grey (as in night satellite views), brighter under the Moon
+      c += (vec3(0.032, 0.039, 0.056) + vec3(0.5, 0.6, 0.8) * max(dot(N, moonDir), 0.0) * moonLight * 0.16) * (1.0 - twi);
+      a *= mix(0.6, 1.0, twi);
       gl_FragColor = vec4(c, a);
       #include <colorspace_fragment>
     }`,
   transparent: true, depthWrite: false,
 });
 const cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(1.0035, 256, 128), cloudMat);
-cloudMesh.visible = earthU.cloudsOn.value > 0;
+cloudMesh.visible = L.clouds;
 scene.add(cloudMesh);
 
 // ---------- atmosphere glow beyond the limb ----------
@@ -241,10 +305,10 @@ const atmoMat = new THREE.ShaderMaterial({
     uniform vec3 sunDir; varying vec3 vPos;
     void main() {
       vec3 rd = normalize(vPos - cameraPosition);
-      float t = -dot(cameraPosition, rd);           // closest approach of this view ray to Earth's centre
+      float t = -dot(cameraPosition, rd);
       vec3 P = cameraPosition + rd * max(t, 0.0);
-      float h = length(P) - 1.0;                     // height of that point above the surface
-      if (h < 0.0) discard;                          // ray hits the planet; the surface draws it
+      float h = length(P) - 1.0;
+      if (h < 0.0) discard;
       float dens = exp(-h / 0.012);
       vec3 n = normalize(P);
       float mu = dot(n, sunDir);
@@ -257,21 +321,65 @@ const atmoMat = new THREE.ShaderMaterial({
 });
 scene.add(new THREE.Mesh(new THREE.SphereGeometry(1.08, 128, 64), atmoMat));
 
-// ---------- sky ----------
+// ---------- sky: stars, Sun, Moon ----------
 const sunSprite = makeSun();
 scene.add(sunSprite);
-let stars = null;
+let stars = null, moonMesh = null, moonNow = null;
+const markers = makeMarkers(renderer.getPixelRatio());
+markers.visible = false;              // until a feed has delivered something
+scene.add(markers);
 
-// ---------- sun, HUD, sliders ----------
+// ---------- live events ----------
+const EV = { quakes: [], launches: [], aurora: null, eclipses: [], failed: new Set(), shown: [], pulse: false };
+const upcomingLaunches = () => EV.launches.filter(l => !/^(Success|Failure|Partial Failure)$/i.test(l.status) && l.time > Date.now() - 3 * 3600000);
+function refreshMarkers() {
+  EV.shown = [...(L.quakes ? EV.quakes : []), ...(L.launches ? upcomingLaunches() : [])];
+  const now = Date.now();
+  if (EV.shown.length) setMarkers(markers, EV.shown, now);
+  markers.visible = EV.shown.length > 0;
+  EV.pulse = EV.shown.some(e => e.kind === 'quake' ? now - e.time < 86400000 : e.time - now < 86400000);
+  dirty = true;
+}
+async function pollFeed(name, fn, everyMs) {
+  if (SHOT) return;
+  try { await fn(); EV.failed.delete(name); }
+  catch (e) { EV.failed.add(name); console.warn('feed', name, e.message || e); }
+  renderEvents(); refreshMarkers();
+  setTimeout(() => pollFeed(name, fn, everyMs), everyMs);
+}
+function startFeeds() {
+  pollFeed('quakes', async () => { EV.quakes = await loadQuakes(); }, 5 * 60000);
+  pollFeed('launches', async () => { EV.launches = await loadLaunches(); }, 30 * 60000);
+  pollFeed('aurora', async () => {
+    const a = await loadAurora();
+    EV.aurora?.tex.dispose(); EV.aurora = a;
+    earthU.auroraMap.value = a.tex; earthU.auroraOn.value = L.aurora ? 1 : 0;
+  }, 15 * 60000);
+}
+function updateEclipses() {
+  try { EV.eclipses = nextEclipses(simDate(), 4); } catch (e) { EV.eclipses = []; }
+}
+
+// ---------- sun, moon, HUD, sliders ----------
 const fmtLL = (lat, lon) => `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'}`;
-let lastHud = '';
+let lastHud = '', cloudsDate = null, tzDay = '';
+const tmpM = new THREE.Vector3();
 function updateSun() {
   const d = simDate();
   const s = subsolarPoint(d);
   earthU.sunDir.value.fromArray(lonLatToVec(s.lon, s.lat));
   placeSun(sunSprite, s.lon, s.lat);
   if (stars) orientSky(stars, s.gmst);
+  try {
+    moonNow = moonState(d);
+    const v = lonLatToVec(moonNow.lon, moonNow.lat);
+    earthU.moonDir.value.fromArray(v);
+    earthU.moonPos.value.fromArray(v).multiplyScalar(moonNow.dist);
+    earthU.moonLight.value = Math.pow(moonNow.frac, 1.5);
+    if (moonMesh) placeMoon(moonMesh, tmpM.copy(earthU.moonPos.value));
+  } catch { }
   syncTextures();
+  if (L.tz) updateTzOverlay();
 
   const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   const hud = time + '|' + d.toDateString();
@@ -282,6 +390,7 @@ function updateSun() {
       + '  ·  ' + d.toISOString().slice(11, 16) + ' UTC';
   }
   $('hud-sun').textContent = 'Sun overhead: ' + fmtLL(s.lat, s.lon);
+  $('hud-moon').textContent = moonNow ? `Moon: ${moonNow.name.toLowerCase()}, ${Math.round(moonNow.frac * 100)}% lit` + (cloudsDate ? `  ·  Clouds: ${cloudsDate}` : '') : '';
   $('hud-mode').textContent = T.live ? '' : !T.playing ? 'Paused' : T.speed === 'year' ? 'Year in 1 min' : T.speed === 1 ? 'Replay' : T.speed === 3600 ? '1 h/s' : 'Day in 10 s';
 
   if (T.scrubbing !== 'time') $('timeSl').value = d.getHours() * 60 + d.getMinutes();
@@ -292,11 +401,43 @@ function updateSun() {
 }
 function dayOfYear(d) { return Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(d.getFullYear(), 0, 1)) / 86400000); }
 
+// time-zone overlay texture: rebuilt when the date changes (daylight saving)
+function updateTzOverlay() {
+  const d = simDate(), k = d.toISOString().slice(0, 10);
+  if (k === tzDay) return;
+  const r = tzOffsetRaster(d);
+  if (!r) return;
+  tzDay = k;
+  const old = earthU.tzMap.value;
+  const t = new THREE.DataTexture(r.px, r.w, r.h, THREE.RedFormat, THREE.UnsignedByteType);
+  t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true;
+  earthU.tzMap.value = t; old.dispose(); dirty = true;
+}
+// zone labels along the equator, one per hour of the sea zones
+const tzLabels = [];
+for (let h = -11; h <= 12; h++) {
+  const el = document.createElement('div'); el.className = 'tzl'; el.textContent = offsetLabel(h * 60);
+  $('tzlabels').appendChild(el); tzLabels.push({ el, v: new THREE.Vector3().fromArray(lonLatToVec(h * 15, 0)) });
+}
+function positionTzLabels() {
+  $('tzlabels').hidden = !L.tz;
+  if (!L.tz) return;
+  const cam = tmpV2.copy(camera.position).normalize();
+  for (const t of tzLabels) {
+    const facing = t.v.dot(cam) > 0.3;
+    t.el.style.visibility = facing ? 'visible' : 'hidden';
+    if (!facing) continue;
+    tmpV.copy(t.v).multiplyScalar(1.002).project(camera);
+    t.el.style.transform = `translate(${(tmpV.x + 1) / 2 * innerWidth}px, ${(1 - tmpV.y) / 2 * innerHeight}px) translate(-50%, -50%)`;
+  }
+}
+
+// ---------- controls UI ----------
 function setUi() {
   $('live').classList.toggle('on', T.live);
   $('play').textContent = T.playing ? '❚❚' : '▶';
   for (const b of $('speeds').children) b.classList.toggle('on', !T.live && T.playing && String(T.speed) === b.dataset.speed);
-  $('clouds').classList.toggle('on', earthU.cloudsOn.value > 0);
+  for (const k of LAYERS) { const c = $('ly-' + k); if (c) c.checked = L[k]; }
   dirty = true;
 }
 function goLive() { T.live = true; T.playing = true; T.speed = 1; T.sim = Date.now(); setUi(); updateSun(); }
@@ -309,12 +450,31 @@ function togglePlay() {
   else T.playing = !T.playing;
   setUi(); updateSun();
 }
-function setClouds(on) { earthU.cloudsOn.value = on ? 1 : 0; cloudU.opacity.value = on ? 1 : 0; cloudMesh.visible = on; setUi(); }
+function setTime(ms) { T.live = false; T.playing = false; T.sim = ms; setUi(); updateSun(); updateEclipses(); renderEvents(); }
+function applyLayers() {
+  earthU.cloudsOn.value = L.clouds ? 1 : 0; cloudU.opacity.value = L.clouds ? 1 : 0; cloudMesh.visible = L.clouds;
+  if (moonMesh) moonMesh.visible = L.moon;
+  earthU.auroraOn.value = L.aurora && EV.aurora ? 1 : 0;
+  earthU.ovGrid.value = L.grid ? 1 : 0; earthU.ovTropics.value = L.tropics ? 1 : 0; earthU.ovTerm.value = L.terminator ? 1 : 0;
+  earthU.ovTz.value = L.tz ? 1 : 0;
+  if (L.tz) updateTzOverlay();
+  refreshMarkers(); saveLayers(); setUi();
+}
+function toggleLayer(k, on = !L[k]) { L[k] = on; applyLayers(); }
 
 $('live').onclick = goLive;
 $('play').onclick = togglePlay;
 for (const b of $('speeds').children) b.onclick = () => setSpeed(b.dataset.speed === 'year' ? 'year' : Number(b.dataset.speed));
-$('clouds').onclick = () => setClouds(!(earthU.cloudsOn.value > 0));
+for (const k of LAYERS) { const c = $('ly-' + k); if (c) c.onchange = () => toggleLayer(k, c.checked); }
+function togglePanel(id, btn) {
+  const p = $(id), open = p.hidden;
+  for (const other of ['layers', 'events']) if (other !== id) { $(other).hidden = true; $('btn-' + other).classList.remove('on'); }
+  p.hidden = !open; $(btn).classList.toggle('on', open);
+  if (id === 'events' && open) { updateEclipses(); renderEvents(); }
+}
+$('btn-layers').onclick = () => togglePanel('layers', 'btn-layers');
+$('btn-events').onclick = () => togglePanel('events', 'btn-events');
+for (const x of document.querySelectorAll('.panel .x')) x.onclick = () => togglePanel(x.closest('.panel').id, 'btn-' + x.closest('.panel').id);
 for (const [id, kind] of [['timeSl', 'time'], ['dateSl', 'date']]) {
   const el = $(id);
   el.addEventListener('pointerdown', () => { T.scrubbing = kind; T.live = false; T.playing = false; setUi(); });
@@ -323,9 +483,66 @@ for (const [id, kind] of [['timeSl', 'time'], ['dateSl', 'date']]) {
     T.live = false; T.playing = false;
     const d = simDate();
     if (kind === 'time') { const m = Number(el.value); d.setHours(Math.floor(m / 60), m % 60, 0, 0); }
-    else { const tod = [d.getHours(), d.getMinutes()]; const nd = new Date(d.getFullYear(), 0, 1 + Number(el.value), tod[0], tod[1]); d.setTime(nd.getTime()); }
+    else { const nd = new Date(d.getFullYear(), 0, 1 + Number(el.value), d.getHours(), d.getMinutes()); d.setTime(nd.getTime()); }
     T.sim = d.getTime(); setUi(); updateSun();
   });
+}
+
+// ---------- events panel ----------
+const fmtWhen = d => d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined, hour: '2-digit', minute: '2-digit' });
+function row(title, sub, onGo) {
+  const li = document.createElement('li');
+  const t = document.createElement('div'); t.className = 'et';
+  const b = document.createElement('b'); b.textContent = title;
+  const s = document.createElement('span'); s.textContent = sub;
+  t.append(b, s);
+  const go = document.createElement('button'); go.className = 'btn go'; go.textContent = 'Go';
+  go.onclick = onGo;
+  li.append(t, go);
+  return li;
+}
+function section(titleText, items, emptyText) {
+  const sec = document.createElement('section');
+  const h = document.createElement('h4'); h.textContent = titleText; sec.appendChild(h);
+  if (!items.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = emptyText; sec.appendChild(p); }
+  else { const ul = document.createElement('ul'); ul.append(...items); sec.appendChild(ul); }
+  return sec;
+}
+function renderEvents() {
+  const box = $('events-body');
+  if (!box || $('events').hidden) return;
+  const now = Date.now();
+  const ecl = EV.eclipses.map(e => row(
+    `${e.kind[0].toUpperCase() + e.kind.slice(1)} ${e.type} eclipse${e.kind === 'penumbral' ? ' (subtle)' : ''}`,
+    fmtWhen(e.peak) + (e.type === 'solar' && Number.isFinite(e.lat) ? ` · greatest near ${fmtLL(e.lat, e.lon)}` : ''),
+    () => goEclipse(e)));
+  const launches = upcomingLaunches().slice(0, 6).map(l => row(l.name, `${countdown(l.time, now)} · ${l.location || l.pad}`, () => { if (!L.launches) toggleLayer('launches', true); flyTo(l.lon, l.lat, 2.4); showEvent(l); }));
+  const quakes = [...EV.quakes].sort((a, b) => b.mag - a.mag).slice(0, 6).map(q => row(`M${q.mag.toFixed(1)} · ${q.place}`, ago(q.time, now), () => { if (!L.quakes) toggleLayer('quakes', true); flyTo(q.lon, q.lat, 2.4); showEvent(q); }));
+  const au = [];
+  if (EV.aurora) {
+    const a = EV.aurora;
+    au.push(row(`North up to ${a.north}% · South up to ${a.south}%`, `Aurora chance, NOAA forecast for ${a.forecast.toISOString().slice(11, 16)} UTC`, () => {
+      if (!L.aurora) toggleLayer('aurora', true);
+      const north = a.north >= a.south; flyTo(Math.round(subsolarPoint(new Date()).lon + 180), north ? 68 : -68, 2.6);
+      goLive();
+    }));
+  }
+  const offline = EV.failed.size === 3 ? 'Live feeds are unavailable here (offline, or this page can’t reach other sites).' : 'Not available right now.';
+  box.replaceChildren(
+    section('Eclipses', ecl, 'Calculating…'),
+    section('Rocket launches', launches, EV.failed.has('launches') ? offline : 'Loading…'),
+    section('Strongest earthquakes, past week', quakes, EV.failed.has('quakes') ? offline : 'Loading…'),
+    section('Aurora', au, EV.failed.has('aurora') ? offline : 'Loading…'));
+}
+function goEclipse(e) {
+  setTime(e.peak.getTime());
+  if (e.type === 'solar' && Number.isFinite(e.lat)) { flyTo(e.lon, e.lat, 2.3); return; }
+  // lunar: stand off to the side so both the Earth and the darkened Moon are in view
+  if (!L.moon) toggleLayer('moon', true);
+  const m = moonState(e.peak), dir = new THREE.Vector3().fromArray(lonLatToVec(m.lon, m.lat));
+  const side = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+  const to = dir.clone().negate().multiplyScalar(Math.cos(0.3)).add(side.multiplyScalar(Math.sin(0.3))).normalize();
+  flyToDir(to, 6.5);
 }
 
 // ---------- camera ----------
@@ -335,7 +552,7 @@ function placeCamera(lon, lat, dist) {
   controls.update();
 }
 
-// ---------- interaction: idle auto-rotate, click for info, double-click to fly ----------
+// ---------- interaction ----------
 let lastInteract = performance.now();
 const IDLE_MS = 30000;
 controls.autoRotateSpeed = 0.35;               // positive = camera drifts west, so the planet turns east like the real one
@@ -346,6 +563,15 @@ renderer.domElement.addEventListener('wheel', interacted, { passive: true });
 
 let fly = null;
 function cancelFly() { if (fly) { fly = null; controls.enabled = true; } }
+function flyToDir(dirVec, dist) {
+  const from = camera.position.clone();
+  fly = { from: from.clone().normalize(), to: dirVec.clone().normalize(), r0: from.length(), r1: dist ?? from.length(), t0: performance.now(), dur: 1500 };
+  controls.enabled = false; interacted();
+}
+function flyTo(lon, lat, dist) {
+  const cur = camera.position.length();
+  flyToDir(new THREE.Vector3().fromArray(lonLatToVec(lon, lat)), dist === undefined ? cur : Math.min(cur, dist));
+}
 const raycaster = new THREE.Raycaster();
 function pickEarth(x, y) {
   raycaster.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), camera);
@@ -356,11 +582,8 @@ renderer.domElement.addEventListener('dblclick', e => {
   clearTimeout(clickTimer);
   const hit = pickEarth(e.clientX, e.clientY);
   if (!hit) return;
-  const from = camera.position.clone();
-  const dist = Math.max(controls.minDistance + 0.1, Math.min(from.length(), from.length() * 0.6 + 0.4));
-  fly = { from: from.clone().normalize(), to: hit.point.clone().normalize(), r0: from.length(), r1: dist, t0: performance.now(), dur: 1400 };
-  controls.enabled = false;
-  interacted();
+  const r = camera.position.length();
+  flyToDir(hit.point, Math.max(controls.minDistance + 0.1, Math.min(r, r * 0.6 + 0.4)));
 });
 function stepFly(t) {
   const k = Math.min(1, (t - fly.t0) / fly.dur);
@@ -372,8 +595,22 @@ function stepFly(t) {
   if (k >= 1) { cancelFly(); controls.update(); }
 }
 
-// click (no drag) on the planet: show what's there
-let down = null, infoAt = null, lastInfo = 0;
+// click (no drag): an event marker if one is under the pointer, otherwise the place
+const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
+function pickMarker(x, y) {
+  if (!markers.visible) return null;
+  const cam = tmpV2.copy(camera.position).normalize();
+  let best = null, bestD = 14;
+  for (const e of EV.shown) {
+    const v = lonLatToVec(e.lon, e.lat);
+    if (v[0] * cam.x + v[1] * cam.y + v[2] * cam.z < 0.1) continue;
+    tmpV.fromArray(v).multiplyScalar(1.003).project(camera);
+    const d = Math.hypot((tmpV.x + 1) / 2 * innerWidth - x, (1 - tmpV.y) / 2 * innerHeight - y);
+    if (d < bestD) { bestD = d; best = e; }
+  }
+  return best;
+}
+let down = null, infoAt = null, infoEvent = null, lastInfo = 0;
 renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
 renderer.domElement.addEventListener('pointerup', e => {
   if (!down || e.button !== 0) return;
@@ -383,32 +620,48 @@ renderer.domElement.addEventListener('pointerup', e => {
   clearTimeout(clickTimer);
   const x = e.clientX, y = e.clientY;
   clickTimer = setTimeout(() => {           // wait a moment so a double-click flies instead
+    const ev = pickMarker(x, y);
+    if (ev) { showEvent(ev); return; }
     const hit = pickEarth(x, y);
     if (!hit) { closeInfo(); return; }
-    infoAt = hit.point.clone().normalize();
-    lastInfo = 0; refreshInfo(true);
+    showPlace(hit.point.clone().normalize());
   }, 260);
 });
-function closeInfo() { infoAt = null; $('info').classList.remove('show'); $('pin').classList.remove('show'); dirty = true; }
+function showPlace(v) { infoAt = v; infoEvent = null; lastInfo = 0; refreshInfo(true); }
+function showEvent(ev) { infoEvent = ev; infoAt = new THREE.Vector3().fromArray(lonLatToVec(ev.lon, ev.lat)); lastInfo = 0; refreshInfo(true); }
+function closeInfo() { infoAt = null; infoEvent = null; $('info').classList.remove('show'); $('pin').classList.remove('show'); dirty = true; }
 document.querySelector('#info .x').onclick = closeInfo;
+function fillCard({ title, sub, big, date, rows, link }) {
+  const box = $('info');
+  box.querySelector('h3').textContent = title;
+  box.querySelector('.ll').textContent = sub;
+  box.querySelector('.big').textContent = big;
+  box.querySelector('.date').textContent = date;
+  box.querySelector('.rows').replaceChildren(...rows.filter(Boolean).map(r => { const d = document.createElement('div'); d.className = 'row'; d.textContent = r; return d; }));
+  const a = box.querySelector('.more');
+  a.hidden = !link; if (link) { a.href = link.href; a.textContent = link.text; }
+  box.classList.add('show');
+}
 function refreshInfo(force) {
   if (!infoAt) return;
   const now = performance.now();
   if (!force && now - lastInfo < 250) return;
   lastInfo = now;
-  const ll = vecToLonLat(infoAt.x, infoAt.y, infoAt.z);
-  const r = describe(ll.lat, ll.lon, simDate());
-  const box = $('info');
-  box.querySelector('h3').textContent = r.title;
-  box.querySelector('.ll').textContent = r.sub;
-  box.querySelector('.big').textContent = r.localTime;
-  box.querySelector('.date').textContent = r.localDate;
-  box.querySelector('.sun').textContent = '☀ ' + r.sunLine;
-  box.querySelector('.rs').textContent = r.riseSet;
-  box.classList.add('show');
+  const e = infoEvent;
+  if (e && e.kind === 'quake') {
+    fillCard({ title: `M${e.mag.toFixed(1)} earthquake`, sub: e.place, big: ago(e.time, Date.now()), date: fmtWhen(e.time) + ' (your time)',
+      rows: [`Depth ${Math.round(e.depth)} km · ${fmtLL(e.lat, e.lon)}`], link: { href: e.url, text: 'Details at USGS ↗' } });
+  } else if (e && e.kind === 'launch') {
+    fillCard({ title: e.name, sub: [e.rocket, e.provider].filter(Boolean).join(' · '), big: countdown(e.time, Date.now()), date: fmtWhen(e.time) + ' (your time)',
+      rows: [`${e.pad}${e.location ? ', ' + e.location : ''}`, e.statusName ? 'Status: ' + e.statusName : '', e.mission ? e.mission.slice(0, 220) + (e.mission.length > 220 ? '…' : '') : ''],
+      link: { href: 'https://www.google.com/search?q=' + encodeURIComponent(e.name + ' launch'), text: 'Search for this launch ↗' } });
+  } else {
+    const ll = vecToLonLat(infoAt.x, infoAt.y, infoAt.z);
+    const r = describe(ll.lat, ll.lon, simDate());
+    fillCard({ title: r.title, sub: r.sub, big: r.localTime, date: r.localDate, rows: ['☀ ' + r.sunLine, r.riseSet] });
+  }
   positionInfo();
 }
-const tmpV = new THREE.Vector3();
 function positionInfo() {
   if (!infoAt) return;
   const box = $('info'), pin = $('pin');
@@ -426,15 +679,25 @@ function positionInfo() {
   box.style.transform = `translate(${bx}px, ${by}px)`;
 }
 
-// keyboard
-window.addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT' && e.key.startsWith('Arrow')) return;
-  if (e.key === 'F11' || (e.key === 'Enter' && e.altKey)) { e.preventDefault(); toggleFullscreen(); } else if (e.key === 'Escape') { if (infoAt) closeInfo(); else host?.postMessage('exit-fullscreen'); }
-  else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
-  else if (e.key === 'l' || e.key === 'L') goLive();
-  else if (e.key === 'c' || e.key === 'C') setClouds(!(earthU.cloudsOn.value > 0));
+// search
+setupSearch({
+  input: $('search'), list: $('results'), getPlaces,
+  onPick: r => { const v = new THREE.Vector3().fromArray(lonLatToVec(r.lon, r.lat)); flyTo(r.lon, r.lat, 2.0); showPlace(v); },
 });
 
+// keyboard
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && (e.target.type === 'text' || e.target.type === 'search')) return;
+  if (e.target.tagName === 'INPUT' && e.key.startsWith('Arrow')) return;
+  if (e.key === 'F11' || (e.key === 'Enter' && e.altKey)) { e.preventDefault(); toggleFullscreen(); }
+  else if (e.key === 'Escape') { if (infoAt) closeInfo(); else host?.postMessage('exit-fullscreen'); }
+  else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+  else if (e.key === '/' || (e.key === 'f' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); $('search').focus(); }
+  else if (e.key === 'l' || e.key === 'L') goLive();
+  else if (e.key === 'c' || e.key === 'C') toggleLayer('clouds');
+  else if (e.key === 'g' || e.key === 'G') toggleLayer('grid');
+  else if (e.key === 'm' || e.key === 'M') toggleLayer('moon');
+});
 function toggleFullscreen() {
   if (host) { host.postMessage('fullscreen'); return; }
   try {
@@ -444,26 +707,33 @@ function toggleFullscreen() {
 }
 $('fs').onclick = toggleFullscreen;
 
-// hide the controls when the mouse rests
+// hide the controls when the mouse rests (not while a panel or the search box is in use)
 let idleTimer = null;
-function wake() { document.body.classList.remove('idle'); clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!$('bar').matches(':hover')) document.body.classList.add('idle'); }, 4000); }
-window.addEventListener('pointermove', wake); window.addEventListener('pointerdown', wake); window.addEventListener('keydown', wake); wake();
+function wake() {
+  document.body.classList.remove('idle'); clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    const busy = $('bar').matches(':hover') || !$('layers').hidden || !$('events').hidden || document.activeElement === $('search') || $('searchbox').matches(':hover');
+    if (!busy) document.body.classList.add('idle'); else wake();
+  }, 4000);
+}
+for (const ev of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(ev, wake);
+wake();
 
 // ---------- render loop (draws only when something changed) ----------
 let dirty = true;
-let lastSunUpdate = 0;
+let lastSunUpdate = 0, lastPulse = 0;
 let lastT = performance.now();
 function frame(t) {
   const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
   if (!SHOT && !controls.autoRotate && !fly && t - lastInteract > IDLE_MS) controls.autoRotate = true;
   if (fly) { stepFly(t); dirty = true; }
   const dist = camera.position.length();
-  controls.rotateSpeed = Math.min(0.8, 0.06 + (dist - 1) * 0.35);   // slower when close in
+  controls.rotateSpeed = Math.min(0.8, 0.06 + (dist - 1) * 0.35);
   controls.zoomSpeed = dist < 1.6 ? 0.5 : 0.8;
   if (controls.update(dt)) dirty = true;
 
   if (T.live) {
-    if (t - lastSunUpdate > 1000) { T.sim = Date.now(); lastSunUpdate = t; updateSun(); dirty = true; }
+    if (t - lastSunUpdate > 1000) { T.sim = Date.now(); lastSunUpdate = t; updateSun(); if (!$('events').hidden) renderEvents(); dirty = true; }
   } else if (T.playing) {
     if (T.speed === 'year') {
       T.yearAcc += dt * YEAR_DAYS_PER_SEC;
@@ -473,7 +743,8 @@ function frame(t) {
     updateSun(); dirty = true;
   } else if (t - lastSunUpdate > 1000) { lastSunUpdate = t; syncTextures(); }
 
-  if (dirty) { renderer.render(scene, camera); positionInfo(); dirty = false; }
+  if (markers.visible && EV.pulse && t - lastPulse > 50) { lastPulse = t; markers.material.uniforms.time.value = t / 1000; dirty = true; }
+  if (dirty) { renderer.render(scene, camera); positionInfo(); positionTzLabels(); dirty = false; }
 }
 
 window.addEventListener('resize', () => {
@@ -488,6 +759,23 @@ function gpuName() {
 }
 window.addEventListener('error', e => host?.postMessage('error:' + e.message));
 window.addEventListener('unhandledrejection', e => host?.postMessage('error:' + (e.reason?.message || e.reason)));
+
+// The web version is rebuilt every day with fresh clouds; the desktop app borrows them when it's online.
+async function freshClouds() {
+  const local = await fetch('./tex/clouds.json').then(r => r.json()).catch(() => null);
+  if (local?.date) cloudsDate = fmtDay(local.date);
+  if (!host || SHOT) return;
+  try {
+    const ac = new AbortController(); setTimeout(() => ac.abort(), 8000);
+    const remote = await fetch(SITE + 'tex/clouds.json', { signal: ac.signal, cache: 'no-cache' }).then(r => r.json());
+    if (!remote?.date || (local?.date && remote.date <= local.date)) return;
+    const t = await loadBitmapTexture(SITE + 'tex/clouds.jpg', false);
+    const old = earthU.cloudMap.value; earthU.cloudMap.value = t; old?.dispose();
+    cloudsDate = fmtDay(remote.date); dirty = true; updateSun();
+    host.postMessage('ready:clouds ' + remote.date);
+  } catch { }
+}
+function fmtDay(iso) { return new Date(iso + 'T12:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); }
 
 // ---------- start ----------
 (async () => {
@@ -514,9 +802,17 @@ window.addEventListener('unhandledrejection', e => host?.postMessage('error:' + 
   progress.done = true;
   const ld = $('loading'); ld.style.opacity = 0; setTimeout(() => ld.remove(), 900);
 
-  makeStars('./data/stars.json', renderer.getPixelRatio()).then(p => { stars = p; scene.add(p); updateSun(); dirty = true; })
-    .catch(e => host?.postMessage('error:stars ' + e.message));
-  loadInfoData().catch(e => host?.postMessage('error:info ' + e.message));
+  const pending = [
+    makeStars('./data/stars.json', renderer.getPixelRatio()).then(p => { stars = p; scene.add(p); }),
+    loadBitmapTexture('./tex/moon.jpg').then(t => { moonMesh = makeMoon(t, earthU.sunDir); moonMesh.visible = L.moon; scene.add(moonMesh); }),
+    loadInfoData().then(() => { if (L.tz) updateTzOverlay(); }),
+  ].map(p => p.catch(e => host?.postMessage('error:' + e.message)));
+  freshClouds();
+  updateEclipses();
+  startFeeds();
+  applyLayers();
+  await Promise.all(pending);
+  updateSun(); applyLayers();
 
   host?.postMessage('ready:' + gpuName());
   if (SHOT) {
@@ -527,4 +823,4 @@ window.addEventListener('unhandledrejection', e => host?.postMessage('error:' + 
 })();
 
 // small API for the desktop host and for tests
-window.earth = { camera, controls, scene, renderer, T, earthU, TIERS, describe, subsolarPoint, vecToLonLat, get tier() { return assignedTier; } };
+window.earth = { camera, controls, scene, renderer, T, L, EV, earthU, TIERS, describe, subsolarPoint, vecToLonLat, toggleLayer, setTime, flyTo, goEclipse, get tier() { return assignedTier; }, get moon() { return moonNow; } };

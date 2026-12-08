@@ -13,18 +13,19 @@ if os.path.isdir(out):
     shutil.rmtree(out)
 os.makedirs(os.path.join(out, 'tex'))
 
-for name in ['index.html', 'earth.js', 'sun.js', 'sky.js', 'info.js']:
+for name in ['index.html', 'earth.js', 'sun.js', 'sky.js', 'info.js', 'moon.js', 'events.js', 'search.js']:
     shutil.copy2(os.path.join(web, name), out)
 # three.js comes from the jsDelivr CDN in the web version (the page host allows it); the desktop app ships its own copy
 CDN = 'https://cdn.jsdelivr.net/npm/three@0.187.0'
 p = os.path.join(out, 'index.html')
 html = open(p, encoding='utf-8').read()
-local = '{ "imports": { "three": "./lib/three.module.js", "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js" } }'
+ASTRO = 'https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/esm/astronomy.js'
+local = '{ "imports": { "three": "./lib/three.module.js", "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js", "astronomy-engine": "./lib/astronomy.js" } }'
 assert local in html
-html = html.replace(local, '{ "imports": { "three": "%s/build/three.module.js", "three/addons/controls/OrbitControls.js": "%s/examples/jsm/controls/OrbitControls.js" } }' % (CDN, CDN))
+html = html.replace(local, '{ "imports": { "three": "%s/build/three.module.js", "three/addons/controls/OrbitControls.js": "%s/examples/jsm/controls/OrbitControls.js", "astronomy-engine": "%s" } }' % (CDN, CDN, ASTRO))
 open(p, 'w', encoding='utf-8').write(html)
 shutil.copytree(os.path.join(web, 'data'), os.path.join(out, 'data'))
-for name in ['night.jpg', 'water.png', 'clouds.jpg']:
+for name in ['night.jpg', 'water.png', 'clouds.jpg', 'clouds.json', 'moon.jpg']:
     shutil.copy2(os.path.join(web, 'tex', name), os.path.join(out, 'tex'))
 
 for m in range(1, 13):

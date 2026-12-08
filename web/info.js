@@ -23,6 +23,39 @@ export async function loadInfoData() {
   img.close();
 }
 
+export const getPlaces = () => places;
+
+// UTC offset (minutes) of every zone on a given date, so daylight saving is right.
+function zoneOffsets(date) {
+  return tzNames.map(z => {
+    try {
+      const part = new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'longOffset' }).formatToParts(date).find(p => p.type === 'timeZoneName').value;
+      const m = part.match(/GMT([+-])(\d{2}):(\d{2})/);
+      return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
+    } catch { return 0; }
+  });
+}
+
+// Time-zone overlay: one byte per 0.1-degree cell, (offset + 15 h) in quarter hours; 0 = unknown.
+export function tzOffsetRaster(date) {
+  if (!tzMap) return null;
+  const off = zoneOffsets(date);
+  const px = new Uint8Array(tzW * tzH);
+  for (let y = 0; y < tzH; y++) {
+    const src = y * tzW, dst = (tzH - 1 - y) * tzW;        // texture rows run south to north
+    for (let x = 0; x < tzW; x++) {
+      const i = tzMap[src + x];
+      px[dst + x] = i ? Math.round(off[i - 1] / 15) + 60 : 0;
+    }
+  }
+  return { px, w: tzW, h: tzH };
+}
+
+export function offsetLabel(min) {
+  const s = min < 0 ? '−' : '+', a = Math.abs(min);
+  return `UTC${s}${Math.floor(a / 60)}${a % 60 ? ':' + String(a % 60).padStart(2, '0') : ''}`;
+}
+
 function timeZoneAt(lat, lon) {
   if (!tzMap) return null;
   const x = Math.floor((lon + 180) / 360 * tzW) % tzW, y = Math.min(tzH - 1, Math.max(0, Math.floor((90 - lat) / 180 * tzH)));

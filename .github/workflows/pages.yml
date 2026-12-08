@@ -1,0 +1,52 @@
+# Builds the web version and publishes it to GitHub Pages: on every push, and every morning with the previous
+# day's clouds from NASA GIBS. The desktop app picks up the fresh clouds from the published site.
+name: Web version
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '20 7 * * *'     # daily, once NASA has finished the previous day's satellite mosaics
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow numpy
+      - name: Restore NASA downloads and the maps built from them
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/raw
+            web/tex
+          key: nasa-maps-v1-${{ hashFiles('tools/make_earth_textures.py') }}
+      - name: Build images and yesterday's clouds, then the web version
+        run: python -I tools/fetch_build.py --site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: browser
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
