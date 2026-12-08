@@ -1,0 +1,14 @@
+# built or downloaded by tools/setup.ps1
+/web/tex/
+/web/lib/
+/browser/
+/.cache/
+/Earth.exe
+/Earth.*.exe
+/*.dll
+/WebView2-LICENSE.txt
+# created at run time
+/WebView2Data/
+/window.txt
+/earth.log
+__pycache__/
