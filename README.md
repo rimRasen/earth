@@ -44,6 +44,14 @@ It runs as a web page or as a Windows desktop app (a small WebView2 window). Bot
   planets worth looking for with their best time and direction, the Moon, and any active meteor shower, each with a
   **Go** button that sets the time and turns you to face it. The time controls work here too.
 
+- **Satellites.** Every active satellite (about 16,000, from CelesTrak's element sets, refreshed by the daily build)
+  orbits the globe, coloured by kind: Starlink, OneWeb, navigation, geostationary, the space stations. The swarm is
+  moved on the graphics card using SGP4's mean motion and secular rates, within about 10 km of full SGP4 for days
+  after the data date; the ISS, Tiangong and Hubble use full SGP4 (satellite.js), and the ISS's next orbit is drawn.
+  In the sky view you see only the ones still in sunlight while your sky is dark, as in reality. Click one for its
+  altitude, speed, orbit and where it is. **Tonight** lists visible passes of the ISS, Tiangong and Hubble over the
+  next three days; **Go** sets the clock a few seconds before the pass and plays it in real time.
+
 ## Controls
 
 | | |
@@ -127,6 +135,9 @@ The code in this repository is MIT licensed (see `LICENSE`). Data and imagery ke
   Open Database License (ODbL) 1.0.
 - **Places:** `web/data/places.json` is derived from [Natural Earth](https://www.naturalearthdata.com/) populated places
   (public domain).
+- **Satellites:** element sets from [CelesTrak](https://celestrak.org/) (`GROUP=active`), fetched by the daily build;
+  not stored in this repository.
 - **Libraries** (downloaded by `setup.ps1` or loaded from jsDelivr, not stored here): [three.js](https://threejs.org/)
-  (MIT), [astronomy-engine](https://github.com/cosinekitty/astronomy) (MIT) and the Microsoft WebView2 SDK (its own
-  license, included in the package).
+  (MIT), [astronomy-engine](https://github.com/cosinekitty/astronomy) (MIT),
+  [satellite.js](https://github.com/shashwatak/satellite-js) (MIT) and the Microsoft WebView2 SDK (its own license,
+  included in the package).

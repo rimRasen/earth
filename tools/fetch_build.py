@@ -88,6 +88,19 @@ def main():
     month = int(a.date[5:7])
     run('make_clouds.py', g, os.path.join(TEX, f'day_{month:02d}.jpg'), os.path.join(TEX, 'clouds.jpg'), a.date)
 
+    # every active satellite (CelesTrak element sets; they're updated every few hours, so fetch once per run)
+    print('satellites from CelesTrak', flush=True)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    dest = os.path.join(CACHE, 'sats', now.strftime('active-%Y-%m-%dT%H.tle'))
+    if get('https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle', dest, 500_000, optional=True):
+        count = sum(1 for line in open(dest, encoding='ascii', errors='replace') if line.startswith('1 '))
+        shutil.copy2(dest, os.path.join(TEX, 'sats.tle'))
+        with open(os.path.join(TEX, 'sats.json'), 'w') as f:
+            f.write('{"date":"%s","count":%d}' % (now.strftime('%Y-%m-%dT%H:%M:%SZ'), count))
+        print('  satellites', count, flush=True)
+    else:
+        print('  satellite download failed; keeping the previous copy', flush=True)
+
     if a.site:
         run('build_browser.py')
 

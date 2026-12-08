@@ -737,5 +737,5 @@ export function createSky({ renderer, onDirty }) {
   function setLayer(k, on) { S[k] = on; applyLight(); }
   window.addEventListener('resize', () => { if (S.active) { aim(); dirty(); } });
 
-  return { S, scene, camera, load, enter, exit, update, render, tick, pick, screenOf, setFov, nudge, setLayer, dirToAzAlt, fmtAzAlt, tonight, lookTo };
+  return { S, scene, camera, uniforms: ptU, load, enter, exit, update, render, tick, pick, screenOf, setFov, nudge, setLayer, dirToAzAlt, fmtAzAlt, tonight, lookTo };
 }

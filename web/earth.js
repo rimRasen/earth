@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { subsolarPoint, lonLatToVec, vecToLonLat } from './sun.js';
+import { subsolarPoint, lonLatToVec, vecToLonLat, gmstDeg } from './sun.js';
 import { makeStars, orientSky, makeSun, placeSun } from './sky.js';
 import { loadInfoData, describe, getPlaces, tzOffsetRaster, offsetLabel } from './info.js';
 import { moonState, nextEclipses, makeMoon, placeMoon } from './moon.js';
 import { loadQuakes, loadLaunches, loadAurora, makeMarkers, setMarkers, countdown, ago } from './events.js';
 import { setupSearch } from './search.js';
 import { createSky } from './lookup.js';
+import { parseTLE, makeSatellites, observerFrame, sunEcef, describeSat, findPasses, track, ecefOf, preciseEcef, RE as SAT_RE } from './sats.js';
 
 // ---------- options from the URL ----------
 // ?t=2024-06-21T12:00:00Z  fixed (paused) time     ?view=lon,lat,dist  starting camera
@@ -25,9 +26,9 @@ const TIERS = params.get('tiers') ? (([f, s]) => ({ fast: f, sharp: s }))(params
   : host ? { fast: 8, sharp: 16 } : { fast: 4, sharp: 8 };
 
 // ---------- layers (remembered between visits) ----------
-const LAYERS = ['clouds', 'moon', 'quakes', 'aurora', 'launches', 'grid', 'tropics', 'tz', 'terminator', 'atmo', 'ground', 'lines', 'names', 'milky'];
+const LAYERS = ['clouds', 'moon', 'quakes', 'aurora', 'launches', 'grid', 'tropics', 'tz', 'terminator', 'atmo', 'ground', 'lines', 'names', 'milky', 'sats'];
 const L = { clouds: true, moon: true, quakes: true, aurora: true, launches: true, grid: false, tropics: false, tz: false, terminator: false,
-  atmo: true, ground: true, lines: true, names: true, milky: true };
+  atmo: true, ground: true, lines: true, names: true, milky: true, sats: true };
 try { Object.assign(L, JSON.parse(localStorage.getItem('earth.layers.v1')) || {}); } catch { }
 if (params.get('clouds') === '0') L.clouds = false;
 if (params.has('layers')) { const on = params.get('layers').split(','); for (const k of LAYERS) L[k] = on.includes(k); }
@@ -385,6 +386,7 @@ function updateSun() {
   syncTextures();
   if (L.tz) updateTzOverlay();
   if (sky.S.active) sky.update(d);
+  updateSats(d, s);
 
   const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   const hud = time + '|' + d.toDateString();
@@ -477,6 +479,7 @@ function applyLayers() {
   if (L.tz) updateTzOverlay();
   for (const k of ['atmo', 'ground', 'lines', 'names', 'milky']) sky.S[k] = L[k];
   if (sky.S.active) sky.setLayer('atmo', L.atmo);
+  updateSats(simDate(), subsolarPoint(simDate()));
   refreshMarkers(); saveLayers(); setUi();
 }
 function toggleLayer(k, on = !L[k]) { L[k] = on; applyLayers(); }
@@ -557,7 +560,7 @@ function renderEvents() {
 let tonightKey = '';
 function renderTonight(box) {
   const S = sky.S, n = sky.tonight();
-  const key = S.lat + ',' + S.lon + ',' + (n.set?.getTime() ?? 0) + ',' + n.planets.length;
+  const key = S.lat + ',' + S.lon + ',' + (n.set?.getTime() ?? 0) + ',' + n.planets.length + ',' + (SATS.S ? stationPasses().length + SATS.passes.key : '');
   if (key === tonightKey && box.childElementCount) return;
   tonightKey = key;
   const tf = d => d ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZone: S.tz || 'UTC' }) : '—';
@@ -579,7 +582,13 @@ function renderTonight(box) {
     (sh.daysToPeak === 0 ? 'peak tonight' : sh.daysToPeak > 0 ? `peak in ${sh.daysToPeak} days` : `peaked ${-sh.daysToPeak} days ago`) + ` · up to ${sh.zhr}/hour at peak`
     + (sh.best ? ` · radiant best ${tf(sh.best.date)}, ${where(sh.best.alt, sh.best.az)}` : ' · radiant too low here'),
     sh.best ? go(sh.best) : null));
+  const dirName = az => sky.fmtAzAlt({ az, alt: 10 }).split(', ')[1];
+  const day = d => d.toLocaleDateString(undefined, { weekday: 'short', timeZone: S.tz || 'UTC' });
+  const passes = stationPasses().slice(0, 6).map(p => row(`${p.sp.label} · ${day(p.visStart)} ${tf(p.visStart)}`,
+    `${Math.max(1, Math.round((p.visEnd - p.visStart) / 60000))} min · up to ${Math.round(p.maxElev)}° · ${dirName(p.visStartAz)} → ${dirName(p.endAz)} · mag ${p.mag.toFixed(1)}`,
+    () => { setTime(p.visStart.getTime() - 20000); T.playing = true; T.speed = 1; setUi(); sky.lookTo(p.visStartAz + ((p.maxAz - p.visStartAz + 540) % 360 - 180) * 0.4, Math.min(40, p.maxElev * 0.6)); }));
   box.replaceChildren(head,
+    section('Space station passes (next 3 days)', passes, SATS.S ? 'No visible passes of the ISS, Tiangong or Hubble in the next 3 days.' : 'Satellite data not loaded.'),
     section('Planets', planets, 'No bright planets up while it’s dark.'),
     section('Moon', moon, '—'),
     ...(showers.length ? [section('Meteor showers', showers, '')] : []));
@@ -670,23 +679,31 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (moved > 5 || !quick) return;
   clearTimeout(clickTimer);
   const x = e.clientX, y = e.clientY;
-  if (sky.S.active) { showSkyObj(sky.pick(x, y)); return; }
+  if (sky.S.active) { showSkyObj(pickSatSky(x, y) || sky.pick(x, y)); return; }
   clickTimer = setTimeout(() => {           // wait a moment so a double-click flies instead
     const ev = pickMarker(x, y);
     if (ev) { showEvent(ev); return; }
+    const sat = pickSatGlobe(x, y);
+    if (sat) { showSkyObj(sat); return; }
     const hit = pickEarth(x, y);
     if (!hit) { closeInfo(); return; }
     showPlace(hit.point.clone().normalize());
   }, 260);
 });
 function showPlace(v) { infoAt = v; infoEvent = null; skyObj = null; lastInfo = 0; refreshInfo(true); }
-let skyObj = null;
-function showSkyObj(o) { infoAt = null; infoEvent = null; skyObj = o; if (!o) { closeInfo(); return; } fillCard(o); positionInfo(); }
+let skyObj = null;          // a card that isn't a place on the globe: { ...card, anchor() -> screen {x, y} or null }
+function showSkyObj(o) {
+  infoAt = null; infoEvent = null; skyObj = o;
+  if (!o) { closeInfo(); return; }
+  if (!o.anchor) o.anchor = () => sky.screenOf(o.world);
+  fillCard(o); positionInfo();
+}
 function showEvent(ev) { infoEvent = ev; infoAt = new THREE.Vector3().fromArray(lonLatToVec(ev.lon, ev.lat)); lastInfo = 0; refreshInfo(true); }
 function closeInfo() { infoAt = null; infoEvent = null; skyObj = null; $('info').classList.remove('show'); $('pin').classList.remove('show'); dirty = true; }
 document.querySelector('#info .x').onclick = closeInfo;
-function fillCard({ title, sub, big, date, rows, link }) {
+function fillCard({ title, sub, big, date, rows, link, noLook }) {
   const box = $('info');
+  box.classList.toggle('nolook', !!noLook);
   box.querySelector('h3').textContent = title;
   box.querySelector('.ll').textContent = sub;
   box.querySelector('.big').textContent = big;
@@ -721,7 +738,7 @@ function positionInfo() {
   const box = $('info'), pin = $('pin');
   let facing, x, y;
   if (skyObj) {
-    const p = sky.screenOf(skyObj.world);
+    const p = skyObj.anchor();
     facing = !!p; x = p?.x ?? 0; y = p?.y ?? 0;
   } else {
     facing = infoAt.dot(tmpV.copy(camera.position).normalize()) > 0.08;
@@ -791,6 +808,184 @@ function wake() {
 for (const ev of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(ev, wake);
 wake();
 
+// ---------- satellites ----------
+const SATS = { S: null, w: null, date: '', labels: [], issLine: null, lineAt: 0, fr: null, passes: { key: '', list: [] } };
+function satsVisible() { return SATS.w && L.sats; }
+function updateSats(d, s) {
+  if (!SATS.w) return;
+  const w = SATS.w, gmst = gmstDeg(d) * Math.PI / 180;
+  w.globeU.gmst.value = gmst;
+  w.globeU.sunApp.value.copy(earthU.sunDir.value);
+  w.skyU.sunE.value.fromArray(sunEcef(s.lat, s.lon));
+  if (L.sats) w.update(d.getTime());
+  w.globe.visible = L.sats && !sky.S.active; w.sky.visible = L.sats;
+  // the ISS's path over the next orbit, on the globe
+  if (L.sats && !sky.S.active && Math.abs(d - SATS.lineAt) > 20000) drawIssPath(d);
+  if (SATS.issLine) SATS.issLine.visible = L.sats && !sky.S.active;
+}
+const appOf = p => new THREE.Vector3(p[0], p[2], -p[1]).divideScalar(SAT_RE);     // Earth-fixed km -> globe frame
+function drawIssPath(d) {
+  const iss = SATS.S.specials.find(x => x.label === 'ISS');
+  if (!iss) return;
+  SATS.lineAt = d.getTime();
+  const pts = track(iss.satrec, d, 93, 30).map(appOf);
+  if (pts.length < 2) return;
+  const col = new Float32Array(pts.length * 3);
+  pts.forEach((_, k) => { const f = 1 - k / pts.length; col.set([1.0 * f, 0.7 * f, 0.3 * f], k * 3); });
+  const g = new THREE.BufferGeometry().setFromPoints(pts);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (!SATS.issLine) {
+    SATS.issLine = new THREE.Line(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
+    SATS.issLine.frustumCulled = false; scene.add(SATS.issLine);
+  } else { SATS.issLine.geometry.dispose(); SATS.issLine.geometry = g; }
+}
+// labels for the stations and Hubble, in either view
+function placeSatLabels() {
+  for (const l of SATS.labels) {
+    let p = null;
+    if (satsVisible()) {
+      const e = preciseEcef(l.sp.satrec, simDate());
+      if (e) p = sky.S.active ? skySatScreen(e, true) : globeSatScreen(e);
+    }
+    l.el.style.display = p ? 'block' : 'none';
+    if (p) l.el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+  }
+}
+const _v = new THREE.Vector3(), _c = new THREE.Vector3();
+function globeSatScreen(e) {
+  const q = appOf(e);
+  // hidden behind the Earth? (does the line from the camera to it cross the globe first?)
+  _c.copy(camera.position); const dv = _v.copy(q).sub(_c), len = dv.length(); dv.divideScalar(len);
+  const b = _c.dot(dv), h = b * b - (_c.lengthSq() - 1);
+  if (h > 0) { const t = -b - Math.sqrt(h); if (t > 0 && t < len) return null; }
+  q.project(camera);
+  if (q.z > 1 || Math.abs(q.x) > 1.05 || Math.abs(q.y) > 1.05) return null;
+  return { x: (q.x + 1) / 2 * innerWidth, y: (1 - q.y) / 2 * innerHeight };
+}
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function skyLocal(e) {
+  const fr = SATS.fr, dd = [e[0] - fr.obs[0], e[1] - fr.obs[1], e[2] - fr.obs[2]], r = Math.hypot(...dd);
+  return new THREE.Vector3(dot3(dd, fr.east), dot3(dd, fr.up), -dot3(dd, fr.north)).divideScalar(r);
+}
+// screen position in the sky view; for labels, only while it's lit and the sky is dark enough to see it
+function skySatScreen(e, onlyVisible) {
+  if (!SATS.fr) return null;
+  const l = skyLocal(e);
+  if (L.ground && l.y < 0) return null;
+  if (onlyVisible) {
+    const s = subsolarPoint(simDate()), sun = sunEcef(s.lat, s.lon), d = dot3(e, sun);
+    if (d < 0 && Math.hypot(e[0] - d * sun[0], e[1] - d * sun[1], e[2] - d * sun[2]) < SAT_RE) return null;
+    if (L.atmo && sky.S.sunAlt > -4) return null;
+  }
+  return sky.screenOf(l.multiplyScalar(90));
+}
+function satCard(i, viewFr) {
+  const d = simDate(), s = subsolarPoint(d), info = describeSat(SATS.S, i, d, gmstDeg(d) * Math.PI / 180, sunEcef(s.lat, s.lon), viewFr);
+  const rows = [`Altitude ${Math.round(info.altKm).toLocaleString()} km · ${info.speed.toFixed(2)} km/s · one orbit ${info.period < 300 ? Math.round(info.period) + ' min' : (info.period / 60).toFixed(1) + ' h'}`,
+    `Orbit tilted ${info.inc.toFixed(1)}° to the equator · now over ${fmtLL(info.lat, info.lon)}`,
+    info.lit ? 'In sunlight' : 'In the Earth\u2019s shadow',
+    `Orbit data from ${new Date(SATS.S.epoch[i]).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} (CelesTrak)`];
+  let big = info.kind;
+  if (viewFr) {
+    big = sky.fmtAzAlt({ az: info.az, alt: info.elev });
+    rows[2] = info.lit ? `In sunlight · about magnitude ${info.mag.toFixed(1)} · ${Math.round(info.range).toLocaleString()} km away` : 'In the Earth\u2019s shadow, so you can\u2019t see it now';
+  }
+  return { noLook: true, title: info.name, sub: viewFr ? `${info.kind} · NORAD ${info.norad}` : `Satellite · NORAD ${info.norad}`, big, date: '', rows,
+    link: { href: `https://celestrak.org/satcat/records.php?CATNR=${info.norad}`, text: 'Catalogue entry at CelesTrak ↗' } };
+}
+function satPositionsNow() {
+  const d = simDate(), g = gmstDeg(d) * Math.PI / 180, t = d.getTime(), out = new Array(SATS.S.n);
+  for (let i = 0; i < SATS.S.n; i++) out[i] = ecefOf(SATS.S, i, t, g);
+  for (const sp of SATS.S.specials) { const p = preciseEcef(sp.satrec, d); if (p) out[sp.i] = p; }   // stations: exact, as drawn
+  return out;
+}
+function satNow(i) {
+  const d = simDate(), sp = SATS.S.specials.find(z => z.i === i);
+  return (sp && preciseEcef(sp.satrec, d)) || ecefOf(SATS.S, i, d.getTime(), gmstDeg(d) * Math.PI / 180);
+}
+function pickSatGlobe(x, y) {
+  if (!satsVisible()) return null;
+  const P = satPositionsNow();
+  // over the globe a click means the place under it, so only the stations are picked there;
+  // any satellite can be picked against the black of space around it
+  const overEarth = !!pickEarth(x, y);
+  let best = -1, bd = 0;
+  for (let i = 0; i < P.length; i++) {
+    const station = SATS.S.kind[i] === 3;
+    if (overEarth && !station) continue;
+    const p = globeSatScreen(P[i]);
+    if (!p) continue;
+    const dd = Math.hypot(p.x - x, p.y - y) - (station ? 10 : 5);
+    if (dd < bd) { bd = dd; best = i; }
+  }
+  if (best < 0) return null;
+  const card = satCard(best, null);
+  card.anchor = () => globeSatScreen(satNow(best));
+  return card;
+}
+function pickSatSky(x, y) {
+  if (!satsVisible() || !SATS.fr) return null;
+  const P = satPositionsNow(), d = simDate(), s = subsolarPoint(d), sun = sunEcef(s.lat, s.lon), lim = sky.uniforms.lim.value, g = gmstDeg(d) * Math.PI / 180;
+  let best = -1, bd = 10;
+  for (let i = 0; i < P.length; i++) {
+    const l = skyLocal(P[i]);
+    if (L.ground && l.y < 0) continue;
+    const p = sky.screenOf(l.multiplyScalar(90));
+    if (!p) continue;
+    const dd = Math.hypot(p.x - x, p.y - y);
+    if (dd >= bd) continue;
+    const r = describeSat(SATS.S, i, d, g, sun, SATS.fr);     // only ones you could see now: lit, and bright enough
+    if (!r.lit || r.mag > lim + 0.5) continue;
+    bd = dd; best = i;
+  }
+  if (best < 0) return null;
+  const card = satCard(best, SATS.fr);
+  card.anchor = () => skySatScreen(satNow(best), false);
+  return card;
+}
+function setSkyObserver(lat, lon) {
+  const fr = observerFrame(lat, lon); SATS.fr = fr; SATS.passes.key = '';
+  if (!SATS.w) return;
+  const u = SATS.w.skyU;
+  u.obs.value.fromArray(fr.obs); u.east.value.fromArray(fr.east); u.north.value.fromArray(fr.north); u.up.value.fromArray(fr.up);
+}
+// visible passes of the stations and Hubble over the place you're looking up from, next 3 days
+function stationPasses() {
+  if (!SATS.S) return [];
+  const S = sky.S, now = simDate(), key = `${S.lat},${S.lon},${Math.floor(now / 3600000)},${SATS.date}`;
+  if (SATS.passes.key === key) return SATS.passes.list;
+  const sunAt = d => { const s = subsolarPoint(d); return sunEcef(s.lat, s.lon); };
+  const list = [];
+  for (const sp of SATS.S.specials) for (const p of findPasses(sp.satrec, sp.mag, S.lat, S.lon, new Date(+now - 10 * 60000), 72, sunAt)) list.push({ ...p, sp });
+  list.sort((a, b) => a.visStart - b.visStart);
+  SATS.passes = { key, list };
+  return list;
+}
+async function loadSats() {
+  const meta0 = await fetch('./tex/sats.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  let base = './', meta = meta0;
+  if (host && !SHOT) {          // the desktop app borrows the website's daily copy when it's newer
+    try {
+      const ac = new AbortController(); setTimeout(() => ac.abort(), 8000);
+      const remote = await fetch(SITE + 'tex/sats.json', { signal: ac.signal, cache: 'no-cache' }).then(r => r.json());
+      if (remote?.date && (!meta?.date || remote.date > meta.date)) { base = SITE; meta = remote; }
+    } catch { }
+  }
+  if (!meta) return;
+  const text = await fetch(base + 'tex/sats.tle').then(r => { if (!r.ok) throw new Error('sats ' + r.status); return r.text(); });
+  const S = parseTLE(text), w = makeSatellites(S, renderer.getPixelRatio());
+  // the sky copy shares the star field's sense of how dark the sky is
+  for (const k of ['lim', 'groundOn', 'atmoOn']) w.skyU[k] = sky.uniforms[k];
+  SATS.S = S; SATS.w = w; SATS.date = meta.date;
+  scene.add(w.globe); sky.scene.add(w.sky);
+  for (const sp of S.specials) {
+    const el = document.createElement('div'); el.className = 'satl'; el.textContent = sp.label;
+    $('satlabels').appendChild(el); SATS.labels.push({ el, sp });
+  }
+  if (SATS.fr) setSkyObserver(sky.S.lat, sky.S.lon);
+  updateSun(); dirty = true;
+}
+
 // ---------- Look Up: dive to a place and see its sky ----------
 let skyBusy = false;
 function fadeSwap(fn) {
@@ -806,6 +1001,7 @@ function enterSky(lon, lat, opts = {}) {
   $('hint').textContent = 'Drag to look around · Scroll to zoom · Click a star or planet · Esc back to Earth';
   sky.S.tz = r.tz;
   for (const k of ['atmo', 'ground', 'lines', 'names', 'milky']) sky.S[k] = L[k];
+  setSkyObserver(lat, lon);
   sky.enter({ lat, lon, title: r.title, date: simDate(), ...opts });
   $('btn-events').textContent = 'Tonight'; $('btn-events').title = 'When it gets dark here, and the planets, Moon and meteor showers to look for';
   tonightKey = ''; renderEvents();
@@ -881,6 +1077,7 @@ function frame(t) {
   if (dirty) {
     if (sky.S.active) sky.render();
     else { renderer.render(scene, camera); positionTzLabels(); }
+    placeSatLabels();
     positionInfo(); dirty = false;
   }
 }
@@ -951,6 +1148,7 @@ function fmtDay(iso) { return new Date(iso + 'T12:00:00Z').toLocaleDateString(un
   startFeeds();
   applyLayers();
   await Promise.all(pending);
+  await loadSats().catch(e => { console.warn('satellites', e.message); host?.postMessage('error:satellites ' + e.message); });
   updateSun(); applyLayers();
   if (look.length >= 2 && look.every(Number.isFinite)) {          // after the stars and place names have loaded
     const [la, lo, az, alt, fov] = look;
@@ -966,4 +1164,4 @@ function fmtDay(iso) { return new Date(iso + 'T12:00:00Z').toLocaleDateString(un
 })();
 
 // small API for the desktop host and for tests
-window.earth = { sky, enterSky, lookUp, backToEarth, camera, controls, scene, renderer, T, L, EV, earthU, TIERS, describe, subsolarPoint, vecToLonLat, toggleLayer, setTime, flyTo, goEclipse, get tier() { return assignedTier; }, get moon() { return moonNow; } };
+window.earth = { SATS, sky, enterSky, lookUp, backToEarth, camera, controls, scene, renderer, T, L, EV, earthU, TIERS, describe, subsolarPoint, vecToLonLat, toggleLayer, setTime, flyTo, goEclipse, get tier() { return assignedTier; }, get moon() { return moonNow; } };

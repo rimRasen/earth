@@ -30,13 +30,15 @@ function Get-File([string]$Url, [string]$Dest) {
   Move-Item -Force "$Dest.part" $Dest
 }
 
-Write-Host '1/5  three.js 0.187.0 and astronomy-engine 2.1.19'
+Write-Host '1/5  three.js 0.187.0, astronomy-engine 2.1.19 and satellite.js 7.2.0'
 $three = 'https://cdn.jsdelivr.net/npm/three@0.187.0'
 Get-File "$three/build/three.module.js" (Join-Path $lib 'three.module.js')
 Get-File "$three/build/three.core.js" (Join-Path $lib 'three.core.js')
 Get-File "$three/examples/jsm/controls/OrbitControls.js" (Join-Path $lib 'OrbitControls.js')
 Get-File "$three/LICENSE" (Join-Path $lib 'three-LICENSE.txt')
 Get-File 'https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/esm/astronomy.js' (Join-Path $lib 'astronomy.js')
+Get-File 'https://cdn.jsdelivr.net/npm/satellite.js@7.2.0/+esm' (Join-Path $lib 'satellite.js')
+Get-File 'https://cdn.jsdelivr.net/npm/satellite.js@7.2.0/LICENSE.md' (Join-Path $lib 'satellite-LICENSE.txt')
 
 Write-Host '2/5  WebView2 SDK 1.0.4370.26'
 $nupkg = Join-Path $cache 'webview2.zip'
