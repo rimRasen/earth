@@ -775,8 +775,25 @@ export function createSky({ renderer, onDirty }) {
         if (!from) from = tm.date; to = tm.date;
         if (!b || h.lat > b.alt) b = { alt: h.lat, az: h.lon, date: tm.date };
       });
-      return { ...t, best: b && { ...b, from, to } };
+      return { ...t, best: b && { ...b, from, to }, next: b ? null : romanNextDark(t, times[0].date) };
     });
+  }
+  // The first night, within a year, when a target is at least 20° up in a dark sky: its best moment that night.
+  // null if it never gets that high here.
+  function romanNextDark(t, from) {
+    const day = 86400000, step = 40 * 60000;
+    for (let d = 1; d <= 366; d += 4) {
+      let b = null;
+      for (let ms = 0; ms < day; ms += step) {
+        const tm = A.MakeTime(new Date(from.getTime() + d * day + ms));
+        const r = A.Rotation_EQJ_HOR(tm, observer), h = A.HorizonFromVector(A.RotateVector(r, new A.Vector(t.local.x, t.local.y, t.local.z, tm)), 'normal');
+        if (h.lat < 20 || (b && h.lat <= b.alt)) continue;
+        if (horizonOf(A.Body.Sun, tm).altitude > -12) continue;
+        b = { alt: h.lat, az: h.lon, date: tm.date };
+      }
+      if (b) return b;
+    }
+    return null;
   }
   function romanNow(t) {
     const w = t.local.clone().applyMatrix4(M).normalize();

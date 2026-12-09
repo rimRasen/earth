@@ -589,13 +589,16 @@ function renderTonight(box) {
     () => { setTime(p.visStart.getTime() - 20000); T.playing = true; T.speed = 1; setUi(); sky.lookTo(p.visStartAz + ((p.maxAz - p.visStartAz + 540) % 360 - 180) * 0.4, Math.min(40, p.maxElev * 0.6)); }));
   const rsize = d => d >= 1 ? `${d.toFixed(1)}°` : `${Math.round(d * 60)}′`;
   const roman = (n.roman || []).map(t => {
-    const now = sky.romanNow(t);
-    const when = t.best ? `best ${tf(t.best.date)}, ${where(t.best.alt, t.best.az)}` : (now.alt > 0 ? `${Math.round(now.alt)}° up now, but not while it’s dark` : 'not up while it’s dark here');
-    return row(`${t.name}`, `${when} · ${t.what} · ${rsize(t.size)} across`, () => {
+    const month = d => d.toLocaleDateString(undefined, { month: 'long', timeZone: S.tz || 'UTC' });
+    const target = t.best || t.next;
+    const when = t.best ? `best ${tf(t.best.date)}, ${where(t.best.alt, t.best.az)}`
+      : t.next ? `not up while it’s dark tonight · well placed again from ${month(t.next.date)}`
+      : 'never gets high in a dark sky here';
+    return row(`${t.name}`, `${when} · ${t.what} · ${rsize(t.size)} across`, target ? () => {
       if (!L.roman) toggleLayer('roman', true);
-      if (t.best) setTime(t.best.date.getTime());
+      setTime(target.date.getTime());
       const p = sky.romanNow(t); sky.lookTo(p.az, p.alt, t.size * 2.2);
-    });
+    } : null);
   });
   box.replaceChildren(head,
     ...(roman.length ? [section('Roman Space Telescope first images', roman, '')] : []),
