@@ -659,6 +659,70 @@
 "credit": "NASA, STScI, Caltech/IPAC"
 },
 {
+"title": "Milky Way Core: Star-Forming Region A",
+"file": "milky-way-core-star-forming-region-a.jpg",
+"target": "Milky Way core",
+"wcs": {
+"ra0": 266.42,
+"dec0": -29.0,
+"M": [
+[
+1.563018054582811e-05,
+-2.6209218458629898e-05
+],
+[
+2.6209218458629898e-05,
+1.563018054582811e-05
+]
+],
+"t": [
+1.0075867036245618,
+0.04126634090321568
+],
+"size": [
+3404,
+1914
+]
+},
+"widthDeg": 0.10388,
+"heightDeg": 0.05843,
+"caption": "Swirls of sparkling stars glow like a mystical pair of eyes in the upper-right of Roman's full image of the Milky Way core. New stars are bursting to life in this star-forming region.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-reveals-milky-way-heart-home-of-monster-black-hole/",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
+"title": "Milky Way Core: Star-Forming Region B",
+"file": "milky-way-core-star-forming-region-b.jpg",
+"target": "Milky Way core",
+"wcs": {
+"ra0": 266.42,
+"dec0": -29.0,
+"M": [
+[
+1.562109560055413e-05,
+-2.625905605772621e-05
+],
+[
+2.6259056057726207e-05,
+1.562109560055413e-05
+]
+],
+"t": [
+0.1560124211205145,
+-0.4189396153050746
+],
+"size": [
+2690,
+1515
+]
+},
+"widthDeg": 0.08219,
+"heightDeg": 0.04631,
+"caption": "This star-forming region is buried in a tangled strand of dust near the middle of Roman's full image of the center of the Milky Way.",
+"url": "https://science.nasa.gov/missions/roman-space-telescope/nasas-roman-reveals-milky-way-heart-home-of-monster-black-hole/",
+"credit": "NASA, STScI, Caltech/IPAC"
+},
+{
 "title": "LMC: Star Cluster NGC 1916",
 "file": "lmc-star-cluster-ngc-1916.jpg",
 "target": "Large Magellanic Cloud",
